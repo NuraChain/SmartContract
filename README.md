@@ -80,6 +80,7 @@ npx hardhat deploy --sc bazicheshop --network nurachain   # only contracts/bazic
 npx hardhat deploy --sc bazichetips --network nurachain   # only contracts/baziche/ArcadeTips.sol
 npx hardhat deploy --sc bazichemarkets --network nurachain   # only contracts/baziche/ArcadeMarkets.sol
 npx hardhat deploy --sc bazichelooks --network nurachain   # only contracts/baziche/ArcadeLooks.sol
+npx hardhat deploy --sc bazichediamonds --network nurachain   # only contracts/baziche/ArcadeDiamonds.sol
 ```
 
 `--sc wnura` deploys a **new, separate** WNURA. Nurachain already has the canonical one at
@@ -100,6 +101,7 @@ npm run deploy:nurachain:bazicheshop
 npm run deploy:nurachain:bazichetips
 npm run deploy:nurachain:bazichemarkets
 npm run deploy:nurachain:bazichelooks
+npm run deploy:nurachain:bazichediamonds
 
 # equivalent, passing the flag through npm — note the extra --
 npm run deploy:nurachain -- --sc token
@@ -215,6 +217,7 @@ npm run deploy:nurachain:bazicheshop
 npm run deploy:nurachain:bazichetips
 npm run deploy:nurachain:bazichemarkets
 npm run deploy:nurachain:bazichelooks
+npm run deploy:nurachain:bazichediamonds
 
 # 3. Register the profile registry's verifier extension and print its state
 npm run setup:nurachain:profile
@@ -693,6 +696,39 @@ its own. Then the admin grants `MINTER_ROLE` to the server's minter wallet, whic
 deployer nor the key that pays out tables. The reference is in
 [`docs/contracts/ArcadeLooks.md`](docs/contracts/ArcadeLooks.md).
 
+## The arcade diamonds
+
+`contracts/baziche/ArcadeDiamonds.sol` is **Diamonds** (`BZDMD`), Arcade's in-game currency, as a
+plain ERC-20 with 18 decimals. Nothing is minted at deployment. The owner mints and burns, and
+nobody else does: no minter role, no cap, no pause. Players buy Diamonds in packs on Arcade's shop
+page (Shaparak or NOWPayments). Once a payment clears, the Arcade server sends the pack, bonus
+included, from its **treasury** wallet with a plain `transfer`. The owner keeps that wallet stocked.
+
+```solidity
+// the owner, now and then
+diamonds.mint(treasury, amount);    // stock for the shop
+// the Arcade server's treasury wallet, once per paid order
+diamonds.transfer(player, pack);    // 200 Diamonds + 10 free = 210n * 10n ** 18n
+```
+
+| Function | Who | What |
+| --- | --- | --- |
+| `mint(to, amount)` | the owner | creates Diamonds in any wallet, normally the treasury |
+| `burn(amount)` | the owner | destroys the owner's own Diamonds |
+| `adminBurn(from, amount)` | the owner | destroys any holder's Diamonds, without their approval |
+| `transferOwnership(next)` / `acceptOwnership()` | the owner, then `next` | hands the token on in two steps |
+| `renounceOwnership()` | nobody | always reverts (`RenounceDisabled`): an ownerless token could never mint again |
+| `transfer` / `approve` / `transferFrom` | any holder | standard ERC-20 |
+
+**Keep the owner and the treasury apart.** The treasury key sits in the server's env, because the
+server signs a `transfer` for every order. If it leaks, the thief gets what the treasury holds and
+nothing more, so keep it stocked for days of sales, not years. The owner key can mint without
+limit and burn any holder's balance, so it never goes on the server: use a hardware wallet or a
+multisig, and mint from there when the treasury runs low. It is not upgradeable. Deploy with `npm run deploy:nurachain:bazichediamonds`
+and the `bazichediamonds` parameter (`owner`; see `ignition/modules/bazichediamonds.ts`): a group
+of its own. The reference and the server's side of the flow are in
+[`docs/contracts/ArcadeDiamonds.md`](docs/contracts/ArcadeDiamonds.md).
+
 ## Tests
 
 ```bash
@@ -895,6 +931,7 @@ ignition/modules/
   bazichetips.ts            deploys contracts/baziche/ArcadeTips.sol alone (--sc bazichetips)
   bazichemarkets.ts         deploys contracts/baziche/ArcadeMarkets.sol alone (--sc bazichemarkets)
   bazichelooks.ts           deploys contracts/baziche/ArcadeLooks.sol alone (--sc bazichelooks)
+  bazichediamonds.ts        deploys contracts/baziche/ArcadeDiamonds.sol alone (--sc bazichediamonds)
 scripts/
   preflight.ts               pre-deploy check: chain id, funding, gas, contract sizes, paid tables
   write-init-code-hash.ts    regenerates the V3 pool init code hash
@@ -909,6 +946,7 @@ test/
   ArcadeShop.test.ts         38 tests: quotes, signatures, inviters, claims, refunds, roles, reentrancy, gas
   ArcadeMarkets.test.ts      49 tests: tickets, terms, limits, settling, refunds, disputes, claims, roles, reentrancy, gas
   ArcadeLooks.test.ts        17 tests: mint, batches, repeats, burn, soulbound moves, template, ownership
+  ArcadeDiamonds.test.ts     19 tests: zero supply, mint, the shop's transfer, burn, adminBurn, ownership
   univ3/Build.test.ts        EIP-170 sizes and the pool init code hash
   univ3/Factory.test.ts      18 tests: fee tiers, createPool, ownership
   univ3/Pool.test.ts         26 tests: initialize, mint, burn, swap, flash, fees
@@ -925,4 +963,4 @@ hardhat.config.ts            three solc versions, networks, and the `deploy --sc
 ```
 
 Each `contracts/<folder>` maps to `ignition/modules/<folder>.ts` and is deployed
-independently with `--sc <folder>`. `wnura`, `bazicheshop`, `bazichetips`, `bazichemarkets` and `bazichelooks` are the five groups that are not folders.
+independently with `--sc <folder>`. `wnura`, `bazicheshop`, `bazichetips`, `bazichemarkets`, `bazichelooks` and `bazichediamonds` are the six groups that are not folders.

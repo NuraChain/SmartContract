@@ -74,6 +74,10 @@ function probes(deployer: string) {
     bazichelooks: [
       { name: "ArcadeLooks", args: [deployer, ""] },
     ],
+    // The diamonds take their owner and nothing else, and mint nothing at deployment.
+    bazichediamonds: [
+      { name: "ArcadeDiamonds", args: [deployer] },
+    ],
   };
 }
 

@@ -7,6 +7,7 @@ import bazicheShopModule from "../../ignition/modules/bazicheshop.ts";
 import bazicheTipsModule from "../../ignition/modules/bazichetips.ts";
 import bazicheMarketsModule from "../../ignition/modules/bazichemarkets.ts";
 import bazicheLooksModule from "../../ignition/modules/bazichelooks.ts";
+import bazicheDiamondsModule from "../../ignition/modules/bazichediamonds.ts";
 import profileModule from "../../ignition/modules/profile.ts";
 import tokenModule from "../../ignition/modules/token.ts";
 import univ3Module from "../../ignition/modules/univ3.ts";
@@ -405,6 +406,30 @@ describe("ignition modules", () => {
       expect(await looks.defaultAdmin()).to.equal(admin.address);
       expect(await looks.hasRole(await looks.DEFAULT_ADMIN_ROLE(), deployer.address)).to.equal(false);
       expect(await looks.uri(0n)).to.equal(uri);
+    });
+  });
+
+  describe("bazichediamonds", () => {
+    it("deploys the diamonds alone, owned by the deployer, with nothing minted", async () => {
+      const [deployer] = await ethers.getSigners();
+      const deployed = await ignition.deploy(bazicheDiamondsModule);
+      const { diamonds } = deployed;
+
+      expect(Object.keys(deployed)).to.deep.equal(["diamonds"]);
+      expect(await diamonds.owner()).to.equal(deployer.address);
+      expect(await diamonds.totalSupply()).to.equal(0n);
+      expect(await diamonds.symbol()).to.equal("BZDMD");
+    });
+
+    it("carries the owner through to the constructor", async () => {
+      const [deployer, owner] = await ethers.getSigners();
+      const { diamonds } = await ignition.deploy(bazicheDiamondsModule, { parameters: { bazichediamonds: { owner: owner.address } } });
+
+      expect(await diamonds.owner()).to.equal(owner.address);
+      // Ignition sends from the first account, so this mint is the deployer's.
+      await expect(diamonds.mint(deployer.address, 1n))
+        .to.be.revertedWithCustomError(diamonds, "OwnableUnauthorizedAccount")
+        .withArgs(deployer.address);
     });
   });
 });

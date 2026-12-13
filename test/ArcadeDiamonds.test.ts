@@ -31,8 +31,8 @@ describe("ArcadeDiamonds", () => {
     it("names the token, uses 18 decimals, and mints nothing", async () => {
       const { token, owner } = await loadFixture(deploy);
 
-      expect(await token.name()).to.equal("Diamonds");
-      expect(await token.symbol()).to.equal("BZDMD");
+      expect(await token.name()).to.equal("Baziche Diamonds");
+      expect(await token.symbol()).to.equal("BD");
       expect(await token.decimals()).to.equal(18n);
       expect(await token.totalSupply()).to.equal(0n);
       expect(await token.balanceOf(owner.address)).to.equal(0n);

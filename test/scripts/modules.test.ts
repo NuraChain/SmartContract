@@ -418,7 +418,7 @@ describe("ignition modules", () => {
       expect(Object.keys(deployed)).to.deep.equal(["diamonds"]);
       expect(await diamonds.owner()).to.equal(deployer.address);
       expect(await diamonds.totalSupply()).to.equal(0n);
-      expect(await diamonds.symbol()).to.equal("BZDMD");
+      expect(await diamonds.symbol()).to.equal("BD");
     });
 
     it("carries the owner through to the constructor", async () => {

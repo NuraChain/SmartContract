@@ -722,7 +722,7 @@ deployer nor the key that pays out tables. The reference is in
 
 ## The arcade diamonds
 
-`contracts/baziche/ArcadeDiamonds.sol` is **Diamonds** (`BZDMD`), Arcade's in-game currency, as a
+`contracts/baziche/ArcadeDiamonds.sol` is **Baziche Diamonds** (`BD`), Arcade's in-game currency, as a
 plain ERC-20 with 18 decimals. Nothing is minted at deployment. The owner mints and burns, and
 nobody else does: no minter role, no cap, no pause. Players buy Diamonds in packs on Arcade's shop
 page (Shaparak or NOWPayments). Once a payment clears, the Arcade server sends the pack, bonus

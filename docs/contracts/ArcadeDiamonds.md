@@ -8,7 +8,7 @@
 | Solidity file | `contracts/baziche/ArcadeDiamonds.sol` |
 | Solidity version | `^0.8.28` (solc 0.8.28, cancun) |
 | Contract type | Concrete, standalone (constructor-deployed) |
-| Token | name `Diamonds`, symbol `BZDMD`, 18 decimals |
+| Token | name `Baziche Diamonds`, symbol `BD`, 18 decimals |
 | Purpose | Diamonds, Arcade's in-game currency, as an ERC-20 that only its owner mints and burns |
 | Initial supply | 0 |
 | Upgradeable / Proxy | No / No |

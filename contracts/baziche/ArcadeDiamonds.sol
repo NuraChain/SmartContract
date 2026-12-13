@@ -45,7 +45,7 @@ contract ArcadeDiamonds is ERC20, Ownable2Step {
      * @param owner_ Receives ownership: the only key that mints and burns. Cannot be the zero
      *               address. Not the treasury the server sends from; see the README.
      */
-    constructor(address owner_) ERC20("Diamonds", "BZDMD") Ownable(owner_) {}
+    constructor(address owner_) ERC20("Baziche Diamonds", "BD") Ownable(owner_) {}
 
     /// @notice Creates `amount` Diamonds in `to`'s wallet, normally the server's treasury.
     function mint(address to, uint256 amount) external onlyOwner {

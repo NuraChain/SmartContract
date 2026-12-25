@@ -11,12 +11,12 @@
 | --- | --- | --- |
 | `BridgeToken` | contracts/token/BridgeToken.sol | एब्स्ट्रैक्ट ERC20 आधार |
 | `BridgeUSDT` / `BridgeBNB` / `BridgeETH` / `BridgeBTC` | token/*.sol | ब्रिज टोकन (18 दशमलव) |
+| `WNURA` | token/WNURA.sol | रैप्ड नेटिव कॉइन (WETH9) |
 | `PredictionFactory` | forecast/PredictionFactory.sol | क्लोन फ़ैक्ट्री + रजिस्ट्री |
 | `PredictionMarket` | forecast/PredictionMarket.sol | CPMM पूर्वानुमान बाज़ार (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | पैरिम्युचुअल बाज़ार |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | शुल्क कोष |
 | `FeeMath` / `MarketMath` | forecast/libraries | गणित लाइब्रेरीज़ |
-| `WNURA` | token/WNURA.sol | रैप्ड नेटिव कॉइन (WETH9) |
 | `MockToken` | mocks/MockToken.sol | टेस्ट टोकन |
 | Uniswap V3 (vendored) | contracts/univ3 | थर्ड-पार्टी ट्री, समूह-स्तर पर दस्तावेज़ित |
 

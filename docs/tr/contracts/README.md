@@ -11,12 +11,12 @@ Depodaki tüm sözleşmelerin belgeleri, `contracts/` altındaki gerçek kaynakt
 | --- | --- | --- |
 | `BridgeToken` | contracts/token/BridgeToken.so­l | soyut ERC20 tabanı |
 | `BridgeUSDT` / `BridgeBNB` / `BridgeETH` / `BridgeBTC` | token/*.sol | köprü tokenları (18 ondalık) |
+| `WNURA` | token/WNURA.sol | sarmalanmış yerel coin (WETH9) |
 | `PredictionFactory` | forecast/PredictionFactory.sol | klon fabrikası + kayıt defteri |
 | `PredictionMarket` | forecast/PredictionMarket.sol | CPMM tahmin piyasası (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | parimütüel piyasa |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | komisyon hazinesi |
 | `FeeMath` / `MarketMath` | forecast/libraries | matematik kütüphaneleri |
-| `WNURA` | token/WNURA.sol | sarmalanmış yerel coin (WETH9) |
 | `MockToken` | mocks/MockToken.sol | test tokeni |
 | Uniswap V3 (vendored) | contracts/univ3 | grup düzeyinde belgelenmiş üçüncü taraf ağacı |
 

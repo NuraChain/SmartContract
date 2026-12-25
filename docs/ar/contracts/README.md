@@ -12,12 +12,12 @@
 | --- | --- | --- |
 | `BridgeToken` | ‏contracts/token/BridgeToken.sol | أساس ERC20 مجرّد (abstract) |
 | `BridgeUSDT` / `BridgeBNB` / `BridgeETH` / `BridgeBTC` | token/*.sol | رموز ممثلة للجسر (18 رقمًا عشريًا) |
+| `WNURA` | token/WNURA.sol | العملة الأصلية المغلّفة (WETH9) |
 | `PredictionFactory` | forecast/PredictionFactory.sol | مصنع استنساخ + سجل |
 | `PredictionMarket` | forecast/PredictionMarket.sol | سوق تنبؤ CPMM (‏ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | سوق تنبؤ باريموتيول |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | خزانة الرسوم |
 | `FeeMath` / `MarketMath` | forecast/libraries | مكتبات رياضية |
-| `WNURA` | token/WNURA.sol | العملة الأصلية المغلّفة (WETH9) |
 | `MockToken` | mocks/MockToken.sol | رمز تجريبي للاختبار |
 | Uniswap V3 (مُورَّد) | contracts/univ3 | شجرة طرف ثالث موثقة كمجموعة |
 

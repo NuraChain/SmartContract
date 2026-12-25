@@ -39,13 +39,12 @@ try {
 
 // Each entry is a folder under contracts/ paired with the Ignition module that
 // deploys it. Adding a contracts/<name> folder means adding ignition/modules/<name>.ts
-// and one line here. Six exceptions: "wnura" deploys contracts/token/WNURA.sol alone,
-// "bazicheshop" deploys contracts/baziche/ArcadeShop.sol alone, "bazichetips"
-// contracts/baziche/ArcadeTips.sol alone, "bazichemarkets" contracts/baziche/ArcadeMarkets.sol
+// and one line here. Five exceptions: "bazicheshop" deploys contracts/baziche/ArcadeShop.sol
+// alone, "bazichetips" contracts/baziche/ArcadeTips.sol alone, "bazichemarkets" contracts/baziche/ArcadeMarkets.sol
 // alone, "bazichelooks" contracts/baziche/ArcadeLooks.sol alone and "bazichediamonds"
 // contracts/baziche/ArcadeDiamonds.sol alone, so the vault, the achievements, the shop, the
 // gifts' contract, the markets and the looks a chain already holds are not deployed a second time.
-const DEPLOYABLE = ["token", "wnura", "univ3", "forecast", "baziche", "bazicheshop", "bazichetips", "bazichemarkets", "bazichelooks", "bazichediamonds"] as const;
+const DEPLOYABLE = ["token", "univ3", "forecast", "baziche", "bazicheshop", "bazichetips", "bazichemarkets", "bazichelooks", "bazichediamonds"] as const;
 
 // contracts/univ3 is vendored Uniswap, pinned to the compiler it was audited and deployed
 // with, so the build needs three compilers. Hardhat picks one per file from the pragma;

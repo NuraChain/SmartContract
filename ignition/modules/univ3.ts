@@ -5,8 +5,8 @@ import { encodeBytes32String } from "ethers";
  * Everything in contracts/univ3 — deployed by `npm run deploy:nurachain:univ3`,
  * or `npx hardhat deploy --sc univ3 --network <network>`.
  *
- * UniswapV3 — the only AMM this repo ships. It shares the WNURA already live on
- * Nurachain with the router that used to be vendored here; nothing else carries over.
+ * UniswapV3 — the only AMM this repo ships. It trades native NURA through the WNURA the
+ * token group deploys (--sc token), whose address it takes as a parameter.
  *
  *   UniswapV3Factory                     creates one pool per (token pair, fee tier)
  *   NFTDescriptor                        library, linked into the descriptor below
@@ -39,12 +39,13 @@ import { encodeBytes32String } from "ethers";
  * the deployer EOA.
  */
 export default buildModule("univ3", (m) => {
-  // Nurachain already has a wrapped native coin — WNURA, deployed when the V2 AMM that
-  // used to be vendored here went live. V3 periphery needs that contract, not a second
-  // one — two wrapped NURAs would split every native pool in half. Verified
+  // The wrapped native coin V3 periphery needs is the WNURA the token group deploys, not a
+  // second one — two wrapped NURAs would split every native pool in half. Verified
   // IWETH9-compatible: deposit(), withdraw(), and the ERC20 surface are all present.
   //
-  // Override for a different chain with --parameters:
+  // The default is the WNURA from before Nurachain's relaunch in December 2026, and that
+  // address holds no code on the new chain. Pass the one `--sc token` deployed, with
+  // --parameters:
   //   { "univ3": { "wnura": "0x..." } }
   const wnura = m.getParameter("wnura", "0xf0a4eC07916feBa4432121Ed5969887D9b939cD0");
 
@@ -82,7 +83,7 @@ export default buildModule("univ3", (m) => {
 
   // Not deployed here, on purpose:
   //
-  //   WNURA       already live at the address above.
+  //   WNURA       comes from the token group; its address is the parameter above.
   //   Multicall3  already live at 0xf58884FCf45d8F5Cc8A73c618D23EB27b732CA24, and it is
   //               chain-wide infrastructure, not a V3 contract. The `Multicall` that V3
   //               periphery ships is a base contract the router and position manager

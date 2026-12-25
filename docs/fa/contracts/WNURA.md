@@ -73,8 +73,11 @@ function withdraw(uint wad) public;
 
 ## اطلاعات دیپلوی
 
-- آدرس canonical روی Nurachain: ‏`0xf0a4eC07916feBa4432121Ed5969887D9b939cD0`
-  (مقدار پیش‌فرض `wnura` در `ignition/modules/univ3.ts`).
+- همراه توکن‌های پل با گروه `token` دیپلوی می‌شود:
+  ‏`npx hardhat deploy --sc token --network nurachain`؛ بدون آرگومان سازنده و بدون ادمین.
+- `ignition/modules/univ3.ts` آدرس آن را با پارامتر `wnura` می‌گیرد. مقدار پیش‌فرض آنجا،
+  ‏`0xf0a4eC07916feBa4432121Ed5969887D9b939cD0`، مربوط به پیش از راه‌اندازی دوبارهٔ Nurachain در
+  دسامبر ۲۰۲۶ است و روی زنجیرهٔ جدید کدی ندارد.
 - دیپلوی محلی/تست: ‏`ethers.deployContract("WNURA")`.
 
 ## راهنمای یکپارچه‌سازی

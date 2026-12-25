@@ -17,7 +17,6 @@
     "preflight:nurachain": "hardhat run scripts/preflight.ts --network nurachain",
     "deploy:nurachain": "hardhat deploy --network nurachain",
     "deploy:nurachain:token": "hardhat deploy --sc token --network nurachain",
-    "deploy:nurachain:wnura": "hardhat deploy --sc wnura --network nurachain",
     "deploy:nurachain:univ3": "hardhat deploy --sc univ3 --network nurachain",
     "deploy:nurachain:forecast": "hardhat deploy --sc forecast --network nurachain",
     "deploy:nurachain:baziche": "hardhat deploy --sc baziche --network nurachain",

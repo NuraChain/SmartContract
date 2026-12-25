@@ -80,8 +80,11 @@ Both return bool.
 
 ## Deployment Information
 
-- Canonical Nurachain address: `0xf0a4eC07916feBa4432121Ed5969887D9b939cD0`
-  (consumed by `ignition/modules/univ3.ts` as the default `wnura` parameter).
+- Deployed by the `token` Ignition group with the bridge tokens:
+  `npx hardhat deploy --sc token --network nurachain`. No constructor arguments, no admin.
+- `ignition/modules/univ3.ts` takes its address as the `wnura` parameter. The default there,
+  `0xf0a4eC07916feBa4432121Ed5969887D9b939cD0`, is the WNURA from before Nurachain's relaunch in
+  December 2026 and holds no code on the new chain.
 - Local/test deployments: `ethers.deployContract("WNURA")`.
 
 ## Integration Guide

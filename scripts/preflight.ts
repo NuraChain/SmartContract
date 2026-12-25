@@ -23,8 +23,8 @@ function probes(deployer: string) {
       { name: "BridgeBNB", args: [deployer] },
       { name: "BridgeETH", args: [deployer] },
       { name: "BridgeBTC", args: [deployer] },
+      { name: "WNURA", args: [] },
     ],
-    // WNURA and Multicall3 are already live on Nurachain, so neither is probed here.
     // Every constructor below only stores its arguments, which is why passing the
     // deployer's address for all of them estimates the same gas the real deployment will use.
     univ3: [

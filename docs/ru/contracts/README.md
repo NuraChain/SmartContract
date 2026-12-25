@@ -11,12 +11,12 @@
 | --- | --- | --- |
 | `BridgeToken` | contracts/token/BridgeToken.sol | абстрактная база ERC20 |
 | `BridgeUSDT` / `BridgeBNB` / `BridgeETH` / `BridgeBTC` | token/*.sol | мостовые токены (18 знаков) |
+| `WNURA` | token/WNURA.sol | обёртка нативной монеты (WETH9) |
 | `PredictionFactory` | forecast/PredictionFactory.sol | фабрика клонов + реестр |
 | `PredictionMarket` | forecast/PredictionMarket.sol | рынок предсказаний CPMM (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | пари-мютуэль рынок |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | казначейство комиссий |
 | `FeeMath` / `MarketMath` | forecast/libraries | математические библиотеки |
-| `WNURA` | token/WNURA.sol | обёртка нативной монеты (WETH9) |
 | `MockToken` | mocks/MockToken.sol | тестовый токен |
 | Uniswap V3 (vendored) | contracts/univ3 | стороннее дерево, описано на уровне группы |
 

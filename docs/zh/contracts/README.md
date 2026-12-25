@@ -11,12 +11,12 @@
 | --- | --- | --- |
 | `BridgeToken` | contracts/token/BridgeToken.sol | 抽象 ERC20 基类 |
 | `BridgeUSDT` / `BridgeBNB` / `BridgeETH` / `BridgeBTC` | token/*.sol | 跨链桥代币（18 位小数） |
+| `WNURA` | token/WNURA.sol | 原生币封装 (WETH9) |
 | `PredictionFactory` | forecast/PredictionFactory.sol | 克隆工厂 + 注册表 |
 | `PredictionMarket` | forecast/PredictionMarket.sol | CPMM 预测市场 (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | 帕里穆彻尔预测市场 |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | 手续费金库 |
 | `FeeMath` / `MarketMath` | forecast/libraries | 数学库 |
-| `WNURA` | token/WNURA.sol | 原生币封装 (WETH9) |
 | `MockToken` | mocks/MockToken.sol | 测试代币 |
 | Uniswap V3（第三方引入） | contracts/univ3 | 以组为单位记录的外部代码树 |
 

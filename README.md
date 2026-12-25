@@ -87,12 +87,11 @@ from and the second is what picks it up. Use `npm run build` rather than
 ## Deploy
 
 Contracts are grouped by folder under `contracts/`, and each folder has one Ignition
-module of the same name in `ignition/modules/`. The exception is `wnura`, which
-deploys `contracts/token/WNURA.sol` on its own. You deploy one group at a time with `--sc`:
+module of the same name in `ignition/modules/`. The exceptions are the `baziche*` groups, each
+of which deploys one contract of `contracts/baziche`. You deploy one group at a time with `--sc`:
 
 ```bash
-npx hardhat deploy --sc token    --network nurachain   # only contracts/token (bridge tokens)
-npx hardhat deploy --sc wnura    --network nurachain   # only contracts/token/WNURA.sol
+npx hardhat deploy --sc token    --network nurachain   # only contracts/token (bridge tokens and WNURA)
 npx hardhat deploy --sc univ3    --network nurachain   # only contracts/univ3
 npx hardhat deploy --sc forecast --network nurachain   # only contracts/forecast
 npx hardhat deploy --sc baziche  --network nurachain   # only contracts/baziche
@@ -103,15 +102,15 @@ npx hardhat deploy --sc bazichelooks --network nurachain   # only contracts/bazi
 npx hardhat deploy --sc bazichediamonds --network nurachain   # only contracts/baziche/ArcadeDiamonds.sol
 ```
 
-`--sc wnura` deploys a **new, separate** WNURA. Nurachain already has the canonical one at
-`0xf0a4eC07916feBa4432121Ed5969887D9b939cD0`, and `univ3` uses that one unless you pass
-`{ "univ3": { "wnura": "0x..." } }` in `--parameters`.
+`--sc token` deploys WNURA with the bridge tokens, and `univ3` needs its address: pass
+`{ "univ3": { "wnura": "0x..." } }` in `--parameters`. Left out, `univ3` falls back to
+`0xf0a4eC07916feBa4432121Ed5969887D9b939cD0`, the WNURA from before Nurachain's relaunch in
+December 2026, which holds no code on the new chain.
 
 Or through npm:
 
 ```bash
 npm run deploy:nurachain:token
-npm run deploy:nurachain:wnura
 npm run deploy:nurachain:univ3
 npm run deploy:nurachain:forecast
 npm run deploy:nurachain:baziche
@@ -190,7 +189,6 @@ npm run preflight:nurachain
 
 # 2. Deploy one group at a time
 npm run deploy:nurachain:token
-npm run deploy:nurachain:wnura
 npm run deploy:nurachain:univ3
 npm run deploy:nurachain:forecast
 npm run deploy:nurachain:baziche
@@ -271,10 +269,9 @@ and every local modification are in
 | `QuoterV2` | Quotes, by simulating a swap and reverting with the result |
 | `TickLens` | Bulk tick reads, for depth charts |
 
-It **reuses** the WNURA and Multicall3 already live on Nurachain from the earlier AMM
-deployment — a second wrapped-native contract would split every native pool in half.
-(`--sc wnura` can deploy one, but `univ3` only uses it if you pass its address as the
-`wnura` parameter.)
+It deploys neither WNURA nor Multicall3. WNURA comes from `--sc token`, and its address goes in
+as the `wnura` parameter — a second wrapped-native contract would split every native pool in
+half. Multicall3 is chain-wide infrastructure rather than part of V3.
 Pools are not deployed here either; `createAndInitializePoolIfNecessary` makes them on
 demand, the way pairs appear on the first `addLiquidity` anywhere else.
 
@@ -719,8 +716,7 @@ contracts/token/
   BridgeBNB.sol              Bridge BNB / BNB, 18 decimals
   BridgeETH.sol              Bridge ETH / ETH, 18 decimals
   BridgeBTC.sol              Bridge BTC / BTC, 18 decimals
-  WNURA.sol                  wrapped native coin (Dapphub WETH9, renamed); already live
-                             on Nurachain, deployed separately by --sc wnura
+  WNURA.sol                  wrapped native coin (Dapphub WETH9, renamed), 18 decimals
 contracts/univ3/
   core/**                    vendored UniswapV3 core, solc 0.7.6
   periphery/**               router, position manager, quoter, descriptor, lenses
@@ -740,8 +736,7 @@ contracts/baziche/
   test/ShopFuzz.t.sol        properties over prices, shares, refunds and forged quotes
   test/ShopInvariant.t.sol   the shop holds every wei it owes under random sequences
 ignition/modules/
-  token.ts                   deploys contracts/token   (--sc token): the bridge tokens
-  wnura.ts                   deploys contracts/token/WNURA.sol alone (--sc wnura)
+  token.ts                   deploys contracts/token   (--sc token): the bridge tokens and WNURA
   univ3.ts                   deploys contracts/univ3   (--sc univ3)
   forecast.ts                deploys contracts/forecast (--sc forecast)
   baziche.ts                 deploys contracts/baziche (--sc baziche): achievements and vault
@@ -773,4 +768,4 @@ hardhat.config.ts            three solc versions, networks, and the `deploy --sc
 ```
 
 Each `contracts/<folder>` maps to `ignition/modules/<folder>.ts` and is deployed
-independently with `--sc <folder>`. `wnura`, `bazicheshop`, `bazichetips`, `bazichemarkets`, `bazichelooks` and `bazichediamonds` are the six groups that are not folders.
+independently with `--sc <folder>`. `bazicheshop`, `bazichetips`, `bazichemarkets`, `bazichelooks` and `bazichediamonds` are the five groups that are not folders.

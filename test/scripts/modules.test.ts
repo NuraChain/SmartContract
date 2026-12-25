@@ -9,7 +9,6 @@ import bazicheLooksModule from "../../ignition/modules/bazichelooks.ts";
 import bazicheDiamondsModule from "../../ignition/modules/bazichediamonds.ts";
 import tokenModule from "../../ignition/modules/token.ts";
 import univ3Module from "../../ignition/modules/univ3.ts";
-import wnuraModule from "../../ignition/modules/wnura.ts";
 
 const { ethers, ignition } = await network.getOrCreate();
 
@@ -62,12 +61,10 @@ describe("ignition modules", () => {
       const adminRole = await bridgeUSDT.DEFAULT_ADMIN_ROLE();
       expect(await bridgeUSDT.hasRole(adminRole, other.address)).to.equal(true);
     });
-  });
 
-  describe("wnura", () => {
-    it("deploys a working wrapped native coin", async () => {
+    it("deploys a working WNURA beside the bridged tokens", async () => {
       const [deployer] = await ethers.getSigners();
-      const { wnura } = await ignition.deploy(wnuraModule);
+      const { wnura } = await ignition.deploy(tokenModule);
 
       expect(await wnura.name()).to.equal("Wrapped NURA");
       expect(await wnura.symbol()).to.equal("WNURA");

@@ -28,13 +28,13 @@ vendored code are covered by dedicated files as noted below.
 | [BridgeBNB.md](BridgeBNB.md) | `BridgeBNB` | `contracts/token/BridgeBNB.sol` | ERC20 token |
 | [BridgeETH.md](BridgeETH.md) | `BridgeETH` | `contracts/token/BridgeETH.sol` | ERC20 token |
 | [BridgeBTC.md](BridgeBTC.md) | `BridgeBTC` | `contracts/token/BridgeBTC.sol` | ERC20 token |
+| [WNURA.md](WNURA.md) | `WNURA` | `contracts/token/WNURA.sol` | wrapped-native token |
 | [PredictionFactory.md](PredictionFactory.md) | `PredictionFactory` | `contracts/forecast/PredictionFactory.sol` | clone factory + registry |
 | [PredictionMarket.md](PredictionMarket.md) | `PredictionMarket` | `contracts/forecast/PredictionMarket.sol` | CPMM market (ERC-1155) |
 | [PredictionPool.md](PredictionPool.md) | `PredictionPool` | `contracts/forecast/PredictionPool.sol` | parimutuel market |
 | [PredictionTreasury.md](PredictionTreasury.md) | `PredictionTreasury` | `contracts/forecast/PredictionTreasury.sol` | fee sink |
 | [FeeMath.md](FeeMath.md) | `FeeMath` | `contracts/forecast/libraries/FeeMath.sol` | library |
 | [MarketMath.md](MarketMath.md) | `MarketMath` | `contracts/forecast/libraries/MarketMath.sol` | library |
-| [WNURA.md](WNURA.md) | `WNURA` | `contracts/token/WNURA.sol` | wrapped-native token |
 | [ArcadeVault.md](ArcadeVault.md) | `ArcadeVault` | `contracts/arcade/ArcadeVault.sol` | native-coin stakes for Arcade's paid tables |
 | [ArcadeDiamonds.md](ArcadeDiamonds.md) | `ArcadeDiamonds` | `contracts/baziche/ArcadeDiamonds.sol` | ERC20 token: Diamonds, Arcade's in-game currency |
 | [MockToken.md](MockToken.md) | `MockToken` | `contracts/mocks/MockToken.sol` | dev/test token |

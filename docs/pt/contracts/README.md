@@ -11,12 +11,12 @@ Documentação de todos os contratos do repositório, gerada a partir do código
 | --- | --- | --- |
 | `BridgeToken` | contracts/token/BridgeToken.sol | base ERC20 abstrata |
 | `BridgeUSDT` / `BridgeBNB` / `BridgeETH` / `BridgeBTC` | token/*.sol | tokens de ponte (18 decimais) |
+| `WNURA` | token/WNURA.sol | nativo embrulhado (WETH9) |
 | `PredictionFactory` | forecast/PredictionFactory.sol | fábrica de clones + registro |
 | `PredictionMarket` | forecast/PredictionMarket.sol | mercado de previsão CPMM (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | mercado parimutuel |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | tesouraria de taxas |
 | `FeeMath` / `MarketMath` | forecast/libraries | bibliotecas matemáticas |
-| `WNURA` | token/WNURA.sol | nativo embrulhado (WETH9) |
 | `MockToken` | mocks/MockToken.sol | token de teste |
 | Uniswap V3 (vendored) | contracts/univ3 | árvore de terceiros documentada como grupo |
 

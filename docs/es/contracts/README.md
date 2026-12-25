@@ -11,12 +11,12 @@ Documentación de todos los contratos del repositorio, generada del código fuen
 | --- | --- | --- |
 | `BridgeToken` | contracts/token/BridgeToken.sol | base abstracta ERC20 |
 | `BridgeUSDT` / `BridgeBNB` / `BridgeETH` / `BridgeBTC` | token/*.sol | tokens puente (18 decimales) |
+| `WNURA` | token/WNURA.sol | nativo envuelto (WETH9) |
 | `PredictionFactory` | forecast/PredictionFactory.sol | fábrica de clones + registro |
 | `PredictionMarket` | forecast/PredictionMarket.sol | mercado de predicción CPMM (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | mercado parimutual |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | tesorería de comisiones |
 | `FeeMath` / `MarketMath` | forecast/libraries | librerías matemáticas |
-| `WNURA` | token/WNURA.sol | nativo envuelto (WETH9) |
 | `MockToken` | mocks/MockToken.sol | token de prueba |
 | Uniswap V3 (vendido) | contracts/univ3 | árbol de terceros documentado como grupo |
 

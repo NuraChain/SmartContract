@@ -30,9 +30,9 @@ No additional functions. Full API = [`BridgeToken`](BridgeToken.md) + standard E
 ## Deployment Information
 
 - Network: Nurachain, chain ID 1020
-- Address: not deployed yet
+- Address: `0x4BEf1c404e6BdE102d9FCeca678BD7471f3Fd0ba`
 - Deployment script: `ignition/modules/token.ts`
-- Deployment block / tx: Not found in repository
+- Deployment block / tx: 8158 / `0xf0a02f86bf0d892459c497420e1ed517da7bf77ad7f5c511c6b48011cb5888db`
 
 ## Integration
 

@@ -44,9 +44,9 @@ ERC20 surface (`name`, `symbol`, `totalSupply`, `balanceOf`, `transfer`, `allowa
 ## Deployment Information
 
 - Network: Nurachain, chain ID 1020
-- Address: `0x4E0DB0B1Da408faF5637202CF48b0bc7733bE6dC`
+- Address: `0xeAF3361a86C22e9691283A30338b57cA95567207`
 - Deployment script: `ignition/modules/token.ts` (`npm run deploy:nurachain:token`)
-- Deployment block / tx: Not found in repository
+- Deployment block / tx: 8159 / `0x84326e418e2f77d2fce9610bfa43b2fbbddd9c8673ee578bf864e7517be29428`
 
 ## Integration
 

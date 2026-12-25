@@ -12,9 +12,8 @@
 | License | GPL-3.0 (Dapphub WETH9 lineage, renamed) |
 
 Upstream ships this as WETH9 (BNB forks rename it WBNB); here it is renamed so wallets
-show "WNURA". The on-chain canonical deployment **predates** this file's moves within the
-repo and is unaffected by them. Note: unlike stock WETH9, the payable fallback is
-commented out in this copy — wrapping requires an explicit `deposit()` call.
+show "WNURA". Note: unlike stock WETH9, the payable fallback is commented out in this
+copy — wrapping requires an explicit `deposit()` call.
 
 ## Inheritance / Interfaces
 
@@ -80,6 +79,7 @@ Both return bool.
 
 ## Deployment Information
 
+- Address on Nurachain (1020): `0x14Bd67b20d4CA05677B311830F85A2DFAE579eD2`, block 8160.
 - Deployed by the `token` Ignition group with the bridge tokens:
   `npx hardhat deploy --sc token --network nurachain`. No constructor arguments, no admin.
 - `ignition/modules/univ3.ts` takes its address as the `wnura` parameter. The default there,

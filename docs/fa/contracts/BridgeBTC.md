@@ -32,9 +32,9 @@ constructor(address admin) BridgeToken("Bridge BTC", "BTC", 18, admin) {}
 ## اطلاعات دیپلوی
 
 - شبکه: Nurachain، شناسهٔ 1020
-- آدرس: هنوز دیپلوی نشده
+- آدرس: `0x5891B71b6e18fB8A7d770f65A9060F76C7d2a166`
 - اسکریپت دیپلوی: `ignition/modules/token.ts`
-- بلاک/تراکنش دیپلوی: Not found in repository
+- بلاک/تراکنش دیپلوی: 8157 / `0x99b12328f002720b0c93c917676322a09d742adcb8b2e60d005cede123bd0639`
 
 ## یکپارچه‌سازی
 

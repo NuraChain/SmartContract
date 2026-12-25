@@ -60,6 +60,12 @@ GPL-**3**.0. The two trees are under different licenses and each carries its own
   | `BridgeUSDT` | `0x4E0DB0B1Da408faF5637202CF48b0bc7733bE6dC` | `NUMERATOR_MOST` |
   | `BridgeBNB` | `0xD4221Ad9772BF5bA7423a044bBBEe6af2154A5Fc` | `DENOMINATOR_MORE` |
 
+  Those are the two tokens' addresses from an earlier deployment. The live ones are
+  `0xeAF3361a86C22e9691283A30338b57cA95567207` and
+  `0x578fACf1f6d7de0E78D59f405C2A53f387d94E93`, so the deployed descriptor does not
+  recognise them. USDT/WNURA still prints as intended, since WNURA has a priority of its own;
+  BNB/WNURA prints the other way round, and pairs without WNURA go by address order.
+
   Upstream only knows Ethereum's stablecoins, behind `if (chainId == 1)`. Without this
   every token on Nurachain scores 0 and the position NFT prints whichever address sorts
   lower as the numerator — "0.00003 USDT per NURA" instead of "34000 NURA per USDT". It

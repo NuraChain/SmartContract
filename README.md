@@ -102,7 +102,8 @@ npx hardhat deploy --sc bazichediamonds --network nurachain   # only contracts/b
 ```
 
 `--sc token` deploys WNURA with the bridge tokens, and `univ3` needs its address: pass
-`{ "univ3": { "wnura": "0x..." } }` in `--parameters`. Left out, `univ3` falls back to
+`{ "univ3": { "wnura": "0x..." } }` in `--parameters`. The live WNURA is
+`0x14Bd67b20d4CA05677B311830F85A2DFAE579eD2`. Left out, `univ3` falls back to
 `0xf0a4eC07916feBa4432121Ed5969887D9b939cD0`, the WNURA from before Nurachain's relaunch in
 December 2026, which holds no code on the new chain.
 

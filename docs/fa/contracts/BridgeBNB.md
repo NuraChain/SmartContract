@@ -32,9 +32,9 @@ constructor(address admin) BridgeToken("Bridge BNB", "BNB", 18, admin) {}
 ## اطلاعات دیپلوی
 
 - شبکه: Nurachain، شناسهٔ 1020
-- آدرس: `0xD4221Ad9772BF5bA7423a044bBBEe6af2154A5Fc`
+- آدرس: `0x578fACf1f6d7de0E78D59f405C2A53f387d94E93`
 - اسکریپت دیپلوی: `ignition/modules/token.ts`
-- بلاک/تراکنش دیپلوی: Not found in repository
+- بلاک/تراکنش دیپلوی: 8156 / `0x5bce5324a5abdc1634b44a246e8b644a2b3beb97dbfe3a2c86b28016d0016c76`
 
 ## یکپارچه‌سازی
 

@@ -67,17 +67,29 @@ Bridge:        रिलेयर आने पर mint करता है; BUR
 
 ## दर्ज डिप्लॉयमेंट जानकारी
 
+दिसंबर 2026 में डिप्लॉय किए गए (ब्लॉक 8156–8287), Nurachain के नए genesis से दोबारा शुरू होने के बाद। केवल नीचे दिए गए पते मान्य हैं: कुछ पुराने पतों पर अब कोई दूसरा कॉन्ट्रैक्ट है।
+
 | कॉन्ट्रैक्ट | नेटवर्क | पता |
 | --- | --- | --- |
-| BridgeUSDT | Nurachain 1020 | 0x4E0DB0B1Da408faF5637202CF48b0bc7733bE6dC |
-| BridgeBNB | Nurachain 1020 | 0xD4221Ad9772BF5bA7423a044bBBEe6af2154A5Fc |
-| WNURA | Nurachain 1020 | 0xf0a4eC07916feBa4432121Ed5969887D9b939cD0 |
-| Multicall3 | Nurachain 1020 | 0xf58884FCf45d8F5Cc8A73c618D23EB27b732CA24 |
-| PredictionFactory | Nurachain 1020 | 0xf0Af7cb99605Ec40F217Dd9c80AF4AF8F86e21c0 |
-| PredictionMarket (इम्प्लीमेंटेशन; मार्केट क्लोन हैं) | Nurachain 1020 | 0x5b24628a7bB7d9c7c091650A1737ab94Cc9496b3 |
-| PredictionPool (इम्प्लीमेंटेशन; पूल क्लोन हैं) | Nurachain 1020 | 0x18e35954D826565AD7E1d0bB95c743c883fB9aaf |
-| PredictionTreasury | Nurachain 1020 | 0x785090fF1b50EaB9943284FF835eD67a9ea617Ba |
-| शेष | Nurachain 1020 | रिपॉज़िटरी में नहीं मिला — डिप्लॉय के समय दर्ज |
+| BridgeUSDT | Nurachain 1020 | 0xeAF3361a86C22e9691283A30338b57cA95567207 |
+| BridgeBNB | Nurachain 1020 | 0x578fACf1f6d7de0E78D59f405C2A53f387d94E93 |
+| BridgeETH | Nurachain 1020 | 0x4BEf1c404e6BdE102d9FCeca678BD7471f3Fd0ba |
+| BridgeBTC | Nurachain 1020 | 0x5891B71b6e18fB8A7d770f65A9060F76C7d2a166 |
+| WNURA | Nurachain 1020 | 0x14Bd67b20d4CA05677B311830F85A2DFAE579eD2 |
+| UniswapV3Factory | Nurachain 1020 | 0x38f606fd69dEF1F3F6C3E70290f48BF885a7776a |
+| NFTDescriptor | Nurachain 1020 | 0xb002829401939969d6FCA4C7A2bB5b185A7B76Dc |
+| NonfungibleTokenPositionDescriptor | Nurachain 1020 | 0xAbd9e45896BdABD2823e001022B3597A230eB8b2 |
+| NonfungiblePositionManager | Nurachain 1020 | 0xc4814A17f50df52Cf5774448D253E7b4E81039ee |
+| SwapRouter | Nurachain 1020 | 0x60126ad5df6eFcb8f744063b10f5B881886629d0 |
+| QuoterV2 | Nurachain 1020 | 0x692420a1bba97c2953bE5255436c59a555C6c2CE |
+| TickLens | Nurachain 1020 | 0xe5D168482F49A3089a58042c48Fd8f39e9466421 |
+| ArcadeVault | Nurachain 1020 | 0x501c4684713b82Df167dEB7dF43322dfB52F6f4C |
+| ArcadeShop | Nurachain 1020 | 0x9200c747508AAe7a973D3a8b90312d257079e906 |
+| ArcadeTips | Nurachain 1020 | 0xE869e631465cf85ce0c96260a6651017c4A7612c |
+| ArcadeMarkets | Nurachain 1020 | 0x2aE7d19e13555297BEE0E4824Fc8f7644dc4F6e7 |
+| ArcadeDiamonds | Nurachain 1020 | 0x090E34A8974493f867C50CFBC1f1f338F67A17eC |
+| PredictionFactory, PredictionMarket, PredictionPool, PredictionTreasury | Nurachain 1020 | दोबारा शुरू होने के बाद डिप्लॉय नहीं हुआ |
+| Multicall3 | Nurachain 1020 | दोबारा शुरू होने के बाद डिप्लॉय नहीं हुआ |
 
 ## समग्र सुरक्षा
 

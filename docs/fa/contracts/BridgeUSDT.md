@@ -43,9 +43,9 @@ constructor(address admin) BridgeToken("Bridge USDT", "USDT", 18, admin) {}
 ## اطلاعات دیپلوی
 
 - شبکه: Nurachain، شناسهٔ 1020
-- آدرس: `0x4E0DB0B1Da408faF5637202CF48b0bc7733bE6dC`
+- آدرس: `0xeAF3361a86C22e9691283A30338b57cA95567207`
 - اسکریپت دیپلوی: `ignition/modules/token.ts` (`npm run deploy:nurachain:token`)
-- بلاک/تراکنش دیپلوی: Not found in repository
+- بلاک/تراکنش دیپلوی: 8159 / `0x84326e418e2f77d2fce9610bfa43b2fbbddd9c8673ee578bf864e7517be29428`
 
 ## یکپارچه‌سازی
 

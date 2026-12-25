@@ -12,7 +12,7 @@ The project uses **Hardhat 3**, **ethers.js** and **OpenZeppelin Contracts 5.x**
 | WNURA | Wrapped representation of the NURA native asset |
 | UniV3 | Uniswap V3-style factory, pools, router, positions and oracle |
 | Forecast | On-chain forecast and market-related contracts |
-| Baziche | Arcade vault, shop, tips, markets and cosmetic/achievement contracts |
+| Baziche | Arcade vault, shop, tips, markets and Diamonds contracts |
 
 Deployments are separated into Hardhat Ignition modules so individual contract groups can be built and deployed independently. Review the network configuration and run the preflight checks before sending a deployment transaction.
 
@@ -94,11 +94,10 @@ of which deploys one contract of `contracts/baziche`. You deploy one group at a 
 npx hardhat deploy --sc token    --network nurachain   # only contracts/token (bridge tokens and WNURA)
 npx hardhat deploy --sc univ3    --network nurachain   # only contracts/univ3
 npx hardhat deploy --sc forecast --network nurachain   # only contracts/forecast
-npx hardhat deploy --sc baziche  --network nurachain   # only contracts/baziche
+npx hardhat deploy --sc baziche  --network nurachain   # only contracts/baziche/ArcadeVault.sol
 npx hardhat deploy --sc bazicheshop --network nurachain   # only contracts/baziche/ArcadeShop.sol
 npx hardhat deploy --sc bazichetips --network nurachain   # only contracts/baziche/ArcadeTips.sol
 npx hardhat deploy --sc bazichemarkets --network nurachain   # only contracts/baziche/ArcadeMarkets.sol
-npx hardhat deploy --sc bazichelooks --network nurachain   # only contracts/baziche/ArcadeLooks.sol
 npx hardhat deploy --sc bazichediamonds --network nurachain   # only contracts/baziche/ArcadeDiamonds.sol
 ```
 
@@ -117,7 +116,6 @@ npm run deploy:nurachain:baziche
 npm run deploy:nurachain:bazicheshop
 npm run deploy:nurachain:bazichetips
 npm run deploy:nurachain:bazichemarkets
-npm run deploy:nurachain:bazichelooks
 npm run deploy:nurachain:bazichediamonds
 
 # equivalent, passing the flag through npm — note the extra --
@@ -195,7 +193,6 @@ npm run deploy:nurachain:baziche
 npm run deploy:nurachain:bazicheshop
 npm run deploy:nurachain:bazichetips
 npm run deploy:nurachain:bazichemarkets
-npm run deploy:nurachain:bazichelooks
 npm run deploy:nurachain:bazichediamonds
 ```
 
@@ -442,8 +439,8 @@ key can sign quotes and nothing else, so a leaked key gives looks away and never
 
 It is not upgradeable. Deploy with `npm run deploy:nurachain:bazicheshop` and the
 `bazicheshop` parameters (`seller`, `admin`, `referralBps`; see
-`ignition/modules/bazicheshop.ts`): a group of its own, so the vault and the achievements a
-chain already holds are not deployed again. The per-function reference, roles, flows and
+`ignition/modules/bazicheshop.ts`): a group of its own, so the vault a chain
+already holds is not deployed again. The per-function reference, roles, flows and
 security analysis are in [`docs/contracts/ArcadeShop.md`](docs/contracts/ArcadeShop.md).
 
 ## The arcade gifts
@@ -515,39 +512,6 @@ upgradeable. Deploy with `npm run deploy:nurachain:bazichemarkets` and the `bazi
 parameters (`admin`, `operator`, `disputeWindow`; see `ignition/modules/bazichemarkets.ts`): a
 group of its own. The reference, roles, flows and security analysis are in
 [`docs/contracts/ArcadeMarkets.md`](docs/contracts/ArcadeMarkets.md).
-
-## The arcade looks
-
-`contracts/baziche/ArcadeLooks.sol` holds the looks Arcade's players own (dice, card backs, avatar
-decorations, profile themes and the rest) as **soulbound** ERC-1155 tokens: one id per look,
-`uint256(keccak256(bytes(itemId)))`, at most one of each per wallet. A look is paid for in
-`ArcadeShop` and owned where the Arcade server keeps it; once it is, the server's minter wallet
-mints its token into the owner's wallet, and burns it when the shop refunds the look or it is
-taken back. A gift is minted straight into the friend's wallet. Nobody, the holder included, can
-move one.
-
-```solidity
-// the Arcade server's minter wallet
-looks.mint(owner, id);              // once the look is theirs, while they hold none of it
-looks.mintBatch(owner, ids);        // a bundle, or what they owned before this contract was
-looks.burn(owner, id);              // a refund, or the look taken back
-```
-
-| Function | Who | What |
-| --- | --- | --- |
-| `mint(owner, id)` / `mintBatch(owner, ids)` | `MINTER_ROLE` | one of each look to `owner`, refusing a look they hold already or one named twice (`AlreadyHeld`); all or nothing |
-| `burn(owner, id)` | `MINTER_ROLE` | takes a look back; refuses one not held (`NotHeld`) |
-| `setURI(template)` | `DEFAULT_ADMIN_ROLE` | the `{id}` metadata template |
-| `holders(id)` | anybody | how many wallets hold a look now |
-| any transfer | nobody | refused, single or batched (`Soulbound`) |
-
-Where it parts from `ArcadeAchievements`: every token is soulbound, the minter can burn (a refund
-takes the look back), and a wallet may be given a look again once it holds none of it (a refunded
-look bought again). It is not upgradeable. Deploy with `npm run deploy:nurachain:bazichelooks` and
-the `bazichelooks` parameters (`admin`, `uri`; see `ignition/modules/bazichelooks.ts`): a group of
-its own. Then the admin grants `MINTER_ROLE` to the server's minter wallet, which is neither the
-deployer nor the key that pays out tables. The reference is in
-[`docs/contracts/ArcadeLooks.md`](docs/contracts/ArcadeLooks.md).
 
 ## The arcade diamonds
 
@@ -726,7 +690,6 @@ contracts/univ3/
 contracts/mocks/
   MockToken.sol              dev-chain stand-in asset with optional faucet, tests only
 contracts/baziche/
-  ArcadeAchievements.sol     ERC-1155 achievements, backend-minted; per-id metadata URI, soulbound or tradeable per id
   ArcadeVault.sol            native-coin stakes for Arcade's paid tables: signed stakes, referee-paid pots, reclaim
   ArcadeShop.sol             native-coin sales of Arcade's looks: server-signed quotes, inviters' shares, refunds
   mocks/VaultMocks.sol       re-entrant and refusing receivers, an ERC-1271 wallet, tests only
@@ -739,11 +702,10 @@ ignition/modules/
   token.ts                   deploys contracts/token   (--sc token): the bridge tokens and WNURA
   univ3.ts                   deploys contracts/univ3   (--sc univ3)
   forecast.ts                deploys contracts/forecast (--sc forecast)
-  baziche.ts                 deploys contracts/baziche (--sc baziche): achievements and vault
+  baziche.ts                 deploys contracts/baziche/ArcadeVault.sol alone (--sc baziche)
   bazicheshop.ts            deploys contracts/baziche/ArcadeShop.sol alone (--sc bazicheshop)
   bazichetips.ts            deploys contracts/baziche/ArcadeTips.sol alone (--sc bazichetips)
   bazichemarkets.ts         deploys contracts/baziche/ArcadeMarkets.sol alone (--sc bazichemarkets)
-  bazichelooks.ts           deploys contracts/baziche/ArcadeLooks.sol alone (--sc bazichelooks)
   bazichediamonds.ts        deploys contracts/baziche/ArcadeDiamonds.sol alone (--sc bazichediamonds)
 scripts/
   preflight.ts               pre-deploy check: chain id, funding, gas, contract sizes, paid tables
@@ -753,7 +715,6 @@ test/
   ArcadeVault.test.ts        39 tests: stakes, signatures, payouts, refunds, reclaims, roles, gas
   ArcadeShop.test.ts         38 tests: quotes, signatures, inviters, claims, refunds, roles, reentrancy, gas
   ArcadeMarkets.test.ts      49 tests: tickets, terms, limits, settling, refunds, disputes, claims, roles, reentrancy, gas
-  ArcadeLooks.test.ts        17 tests: mint, batches, repeats, burn, soulbound moves, template, ownership
   ArcadeDiamonds.test.ts     19 tests: zero supply, mint, the shop's transfer, burn, adminBurn, ownership
   univ3/Build.test.ts        EIP-170 sizes and the pool init code hash
   univ3/Factory.test.ts      18 tests: fee tiers, createPool, ownership
@@ -768,4 +729,5 @@ hardhat.config.ts            three solc versions, networks, and the `deploy --sc
 ```
 
 Each `contracts/<folder>` maps to `ignition/modules/<folder>.ts` and is deployed
-independently with `--sc <folder>`. `bazicheshop`, `bazichetips`, `bazichemarkets`, `bazichelooks` and `bazichediamonds` are the five groups that are not folders.
+independently with `--sc <folder>`. `contracts/baziche` is the exception: `baziche`, `bazicheshop`,
+`bazichetips`, `bazichemarkets` and `bazichediamonds` each deploy one of its contracts.

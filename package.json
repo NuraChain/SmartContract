@@ -11,7 +11,7 @@
     "test:invariant": "hardhat test solidity --grep invariant_",
     "test:security": "hardhat test mocha --grep \"domain binding|permit security|role administration|reentrancy|input validation\"",
     "test:scripts": "hardhat test mocha test/scripts/modules.test.ts",
-    "coverage": "hardhat test mocha --coverage test/BridgeToken.test.ts test/Arcade.test.ts test/ArcadeVault.test.ts test/ArcadeShop.test.ts test/ArcadeTips.test.ts test/ArcadeMarkets.test.ts test/ArcadeLooks.test.ts test/ArcadeDiamonds.test.ts",
+    "coverage": "hardhat test mocha --coverage test/BridgeToken.test.ts test/ArcadeVault.test.ts test/ArcadeShop.test.ts test/ArcadeTips.test.ts test/ArcadeMarkets.test.ts test/ArcadeDiamonds.test.ts",
     "typecheck": "tsc --noEmit",
     "clean": "hardhat clean",
     "preflight:nurachain": "hardhat run scripts/preflight.ts --network nurachain",
@@ -23,7 +23,6 @@
     "deploy:nurachain:bazicheshop": "hardhat deploy --sc bazicheshop --network nurachain",
     "deploy:nurachain:bazichetips": "hardhat deploy --sc bazichetips --network nurachain",
     "deploy:nurachain:bazichemarkets": "hardhat deploy --sc bazichemarkets --network nurachain",
-    "deploy:nurachain:bazichelooks": "hardhat deploy --sc bazichelooks --network nurachain",
     "deploy:nurachain:bazichediamonds": "hardhat deploy --sc bazichediamonds --network nurachain"
   },
   "devDependencies": {

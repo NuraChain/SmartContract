@@ -39,7 +39,6 @@ function probes(deployer: string) {
     // The vault's referee, fee, ceiling and wait are deploy parameters, and its constructor
     // only checks and stores them, so these estimate the gas the real ones will.
     baziche: [
-      { name: "ArcadeAchievements", args: [deployer, ""] },
       { name: "ArcadeVault", args: [deployer, deployer, 500, 2_000, 1_000n * 10n ** 18n, 3n * 24n * 60n * 60n] },
     ],
     // The shop's seller and inviters' share are deploy parameters, only checked and stored.
@@ -53,10 +52,6 @@ function probes(deployer: string) {
     // The markets take their owner, their operator and their dispute window, and only check and store them.
     bazichemarkets: [
       { name: "ArcadeMarkets", args: [deployer, deployer, 900] },
-    ],
-    // The looks take their owner and their metadata template, and only store them.
-    bazichelooks: [
-      { name: "ArcadeLooks", args: [deployer, ""] },
     ],
     // The diamonds take their owner and nothing else, and mint nothing at deployment.
     bazichediamonds: [

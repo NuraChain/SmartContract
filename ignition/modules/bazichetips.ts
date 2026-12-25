@@ -3,8 +3,7 @@ import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
 /**
  * ArcadeTips alone, from contracts/baziche - deployed by `npm run deploy:nurachain:bazichetips`,
  * or `npx hardhat deploy --sc bazichetips --network <network>`. A group of its own so that a
- * chain which already holds the vault, the achievements and the shop is not given a second of
- * each.
+ * chain which already holds the vault and the shop is not given a second of each.
  *
  *   {
  *     "bazichetips": {

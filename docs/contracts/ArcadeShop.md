@@ -209,8 +209,8 @@ Known and accepted:
 
 ## Deployment Information
 
-Deployed by the `bazicheshop` Ignition group, alone, so a chain that already holds the vault and
-the achievements does not get a second of either:
+Deployed by the `bazicheshop` Ignition group, alone, so a chain that already holds the vault
+does not get a second one:
 
 ```bash
 npx hardhat deploy --sc bazicheshop --network nurachain --parameters ./ignition/params.json

@@ -227,7 +227,7 @@ each point are named in parentheses.
 ## Deployment Information
 
 Deployed by the `bazichemarkets` Ignition group, alone, so a chain that already holds the vault,
-the achievements, the shop and the gifts' contract does not get a second of any of them:
+the shop and the gifts' contract does not get a second of any of them:
 
 ```bash
 npx hardhat deploy --sc bazichemarkets --network nurachain --parameters ./ignition/params.json

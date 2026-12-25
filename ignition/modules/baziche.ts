@@ -1,19 +1,13 @@
 import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
 
 /**
- * Everything in contracts/baziche — deployed by `npm run deploy:nurachain:baziche`,
- * or `npx hardhat deploy --sc baziche --network <network>`.
- *
- * Two contracts:
- *
- * - ArcadeAchievements, the ERC-1155 collection the Arcade backend mints rare and legendary
- *   achievements into.
- * - ArcadeVault, which holds the NURA players stake on Arcade's paid tables.
+ * ArcadeVault, from contracts/baziche — deployed by `npm run deploy:nurachain:baziche`,
+ * or `npx hardhat deploy --sc baziche --network <network>`. It holds the NURA players stake on
+ * Arcade's paid tables. The folder's other contracts each have a group of their own.
  *
  *   {
  *     "baziche": {
  *       "admin":         "0xYourAdminWallet",
- *       "uri":           "https://your.arcade/api/nft/achievements/{id}.json",
  *       "referee":       "0xTheArcadeServersKey",
  *       "fee":           500,
  *       "referralShare": 2000,
@@ -22,10 +16,7 @@ import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
  *     }
  *   }
  *
- * `admin` defaults to the deployer and receives every admin role on both contracts. The
- * backend's relayer wallet still needs MINTER_ROLE granted on the achievements afterwards
- * (`grantRole`), since that key is deliberately not the deployer. `uri` may be left empty and
- * set later with `setURI`.
+ * `admin` defaults to the deployer and receives the vault's admin and pauser roles.
  *
  * `referee` is the address of the Arcade server's key (its `NURA_REFEREE_KEY`), the only key
  * that can open, pay and refund games. It defaults to the deployer, which is fine for a local
@@ -43,15 +34,13 @@ import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
  */
 export default buildModule("baziche", (m) => {
   const admin = m.getParameter("admin", m.getAccount(0));
-  const uri = m.getParameter("uri", "");
   const referee = m.getParameter("referee", m.getAccount(0));
   const fee = m.getParameter("fee", 500);
   const referralShare = m.getParameter("referralShare", 2_000);
   const maxStake = m.getParameter("maxStake", 1_000n * 10n ** 18n);
   const reclaimAfter = m.getParameter("reclaimAfter", 3 * 24 * 60 * 60);
 
-  const achievements = m.contract("ArcadeAchievements", [admin, uri]);
   const vault = m.contract("ArcadeVault", [admin, referee, fee, referralShare, maxStake, reclaimAfter]);
 
-  return { achievements, vault };
+  return { vault };
 });

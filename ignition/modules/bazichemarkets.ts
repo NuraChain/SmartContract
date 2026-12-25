@@ -3,8 +3,8 @@ import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
 /**
  * ArcadeMarkets alone, from contracts/baziche - deployed by `npm run deploy:nurachain:bazichemarkets`,
  * or `npx hardhat deploy --sc bazichemarkets --network <network>`. A group of its own so that a
- * chain which already holds the vault, the achievements, the shop and the gifts' contract is not
- * given a second of each.
+ * chain which already holds the vault, the shop and the gifts' contract is not given a second of
+ * each.
  *
  *   {
  *     "bazichemarkets": {

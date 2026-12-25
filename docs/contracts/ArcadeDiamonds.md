@@ -19,8 +19,7 @@ payment happens off-chain. The token holds what the payment bought: once an orde
 Arcade server sends the pack, bonus included, from its own treasury wallet to the player's wallet
 with a plain ERC-20 `transfer`. The owner keeps that treasury stocked by minting into it.
 
-The symbol carries the `BZ` prefix the Baziche contracts share (`BZLOOK` for the looks). It also
-keeps clear of `DMD`, which another, unrelated token already uses.
+The symbol keeps clear of `DMD`, which another, unrelated token already uses.
 
 ## Inheritance
 

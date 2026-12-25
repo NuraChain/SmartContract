@@ -3,7 +3,7 @@ import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
 /**
  * ArcadeShop alone, from contracts/baziche - deployed by `npm run deploy:nurachain:bazicheshop`,
  * or `npx hardhat deploy --sc bazicheshop --network <network>`. A group of its own so that a
- * chain which already holds the vault and the achievements is not given a second of each.
+ * chain which already holds the vault is not given a second one.
  *
  *   {
  *     "bazicheshop": {

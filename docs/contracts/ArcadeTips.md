@@ -126,8 +126,8 @@ refund: a gift that cannot be delivered reverts and stays in the giver's wallet.
 
 ## Deployment Information
 
-Deployed by the `bazichetips` Ignition group, alone, so a chain that already holds the vault, the
-achievements and the shop does not get a second of any of them:
+Deployed by the `bazichetips` Ignition group, alone, so a chain that already holds the vault and
+the shop does not get a second of either:
 
 ```bash
 npx hardhat deploy --sc bazichetips --network nurachain --parameters ./ignition/params.json

@@ -270,7 +270,7 @@ Known and accepted:
 
 ## Deployment Information
 
-Deployed by the `baziche` Ignition group beside `ArcadeAchievements`:
+Deployed by the `baziche` Ignition group, alone:
 
 ```bash
 npx hardhat deploy --sc baziche --network nurachain --parameters ./ignition/params.json

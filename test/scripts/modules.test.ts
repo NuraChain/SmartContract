@@ -5,7 +5,6 @@ import bazicheModule from "../../ignition/modules/baziche.ts";
 import bazicheShopModule from "../../ignition/modules/bazicheshop.ts";
 import bazicheTipsModule from "../../ignition/modules/bazichetips.ts";
 import bazicheMarketsModule from "../../ignition/modules/bazichemarkets.ts";
-import bazicheLooksModule from "../../ignition/modules/bazichelooks.ts";
 import bazicheDiamondsModule from "../../ignition/modules/bazichediamonds.ts";
 import tokenModule from "../../ignition/modules/token.ts";
 import univ3Module from "../../ignition/modules/univ3.ts";
@@ -115,30 +114,12 @@ describe("ignition modules", () => {
   });
 
   describe("baziche", () => {
-    it("deploys with the deployer as admin and minter and an empty uri", async () => {
-      const [deployer] = await ethers.getSigners();
-      const { achievements } = await ignition.deploy(bazicheModule);
-
-      expect(await achievements.hasRole(await achievements.DEFAULT_ADMIN_ROLE(), deployer.address)).to.equal(true);
-      expect(await achievements.hasRole(await achievements.MINTER_ROLE(), deployer.address)).to.equal(true);
-      expect(await achievements.uri(0n)).to.equal("");
-    });
-
-    it("carries the admin and uri overrides through to the constructor", async () => {
-      const [, other] = await ethers.getSigners();
-      const uri = "https://arcade.example/nft/{id}.json";
-      const { achievements } = await ignition.deploy(bazicheModule, {
-        parameters: { baziche: { admin: other.address, uri } },
-      });
-
-      expect(await achievements.hasRole(await achievements.DEFAULT_ADMIN_ROLE(), other.address)).to.equal(true);
-      expect(await achievements.uri(0n)).to.equal(uri);
-    });
-
     it("deploys the vault with a 5% fee, a fifth of it to referrers, a 1,000 NURA ceiling, three days to reclaim and the deployer as referee", async () => {
       const [deployer] = await ethers.getSigners();
-      const { vault } = await ignition.deploy(bazicheModule);
+      const deployed = await ignition.deploy(bazicheModule);
+      const { vault } = deployed;
 
+      expect(Object.keys(deployed)).to.deep.equal(["vault"]);
       expect(await vault.fee()).to.equal(500n);
       expect(await vault.referralShare()).to.equal(2_000n);
       expect(await vault.maxStake()).to.equal(1_000n * 10n ** 18n);
@@ -251,29 +232,6 @@ describe("ignition modules", () => {
       expect(await markets.hasRole(await markets.OPERATOR_ROLE(), operator.address)).to.equal(true);
       expect(await markets.hasRole(await markets.OPERATOR_ROLE(), deployer.address)).to.equal(false);
       expect(await markets.hasRole(await markets.DEFAULT_ADMIN_ROLE(), deployer.address)).to.equal(false);
-    });
-  });
-
-  describe("bazichelooks", () => {
-    it("deploys the looks alone, with the deployer as their owner and no minter yet", async () => {
-      const [deployer] = await ethers.getSigners();
-      const deployed = await ignition.deploy(bazicheLooksModule);
-      const { looks } = deployed;
-
-      expect(Object.keys(deployed)).to.deep.equal(["looks"]);
-      expect(await looks.defaultAdmin()).to.equal(deployer.address);
-      expect(await looks.hasRole(await looks.MINTER_ROLE(), deployer.address)).to.equal(false);
-      expect(await looks.uri(0n)).to.equal("");
-    });
-
-    it("carries the owner and the template through to the constructor", async () => {
-      const [deployer, admin] = await ethers.getSigners();
-      const uri = "https://baziche.example/api/nft/looks/{id}.json";
-      const { looks } = await ignition.deploy(bazicheLooksModule, { parameters: { bazichelooks: { admin: admin.address, uri } } });
-
-      expect(await looks.defaultAdmin()).to.equal(admin.address);
-      expect(await looks.hasRole(await looks.DEFAULT_ADMIN_ROLE(), deployer.address)).to.equal(false);
-      expect(await looks.uri(0n)).to.equal(uri);
     });
   });
 

@@ -16,7 +16,6 @@ Documentação de todos os contratos do repositório, gerada a partir do código
 | `PredictionMarket` | forecast/PredictionMarket.sol | mercado de previsão CPMM (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | mercado parimutuel |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | tesouraria de taxas |
-| `NuraProfile` | profile/NuraProfile.sol | registro de perfis (UUPS): nome de usuário único, campos multilíngues, extensões |
 | `FeeMath` / `MarketMath` | forecast/libraries | bibliotecas matemáticas |
 | `WNURA` | token/WNURA.sol | nativo embrulhado (WETH9) |
 | `MockToken` | mocks/MockToken.sol | token de teste |
@@ -81,15 +80,11 @@ Airdrop:      o backend assina Claim(account,deadline) ─▶ getReward() ─▶
 | PredictionMarket (implementação; os mercados são clones) | Nurachain 1020 | 0x5b24628a7bB7d9c7c091650A1737ab94Cc9496b3 |
 | PredictionPool (implementação; os pools são clones) | Nurachain 1020 | 0x18e35954D826565AD7E1d0bB95c743c883fB9aaf |
 | PredictionTreasury | Nurachain 1020 | 0x785090fF1b50EaB9943284FF835eD67a9ea617Ba |
-| NuraProfileProxy (o registro de perfis — usar a ABI de `NuraProfile`) | Nurachain 1020 | 0x8CFbcEf737BE3C67A52A20Ae3DCC685ACF759460 |
-| NuraProfile (implementação 1.0.0 atrás do proxy) | Nurachain 1020 | 0x8ff69542387343fe8a9e053779f23058fBbA7f71 |
-| NuraProfileLens | Nurachain 1020 | 0xE8BD8Fc19907274b3CF87Bd72F4cd92Ca3c62F05 |
-| SocialVerifier | Nurachain 1020 | 0xc81bF5e81a9aB9447eeE873b916538750f3161D8 |
 | demais | Nurachain 1020 | Não consta no repositório — registrado na implantação |
 
 ## Segurança transversal
 
-- Sem proxies nem upgrades, exceto o registro de perfis: `NuraProfile` é um UUPS atrás de um proxy ERC-1967, atualizável apenas pelo seu proprietário em duas etapas, e o administrador não tem acesso ao conteúdo dos usuários. O comportamento de todo o resto fica fixado na implantação.
+- Sem proxies nem upgrades: o comportamento de todos os contratos fica fixado na implantação.
 - Implementações de clones chamam `_disableInitializers()`; inicialização é atômica com a criação.
 - Caminhos de dinheiro usam checks-effects-interactions com travas de reentrância em storage.
 - O arredondamento sempre favorece os poços/tesouraria.

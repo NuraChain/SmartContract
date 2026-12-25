@@ -16,7 +16,6 @@ Depodaki tüm sözleşmelerin belgeleri, `contracts/` altındaki gerçek kaynakt
 | `PredictionMarket` | forecast/PredictionMarket.sol | CPMM tahmin piyasası (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | parimütüel piyasa |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | komisyon hazinesi |
-| `NuraProfile` | profile/NuraProfile.sol | profil kaydı (UUPS): benzersiz kullanıcı adı, çok dilli alanlar, uzantılar |
 | `FeeMath` / `MarketMath` | forecast/libraries | matematik kütüphaneleri |
 | `WNURA` | token/WNURA.sol | sarmalanmış yerel coin (WETH9) |
 | `MockToken` | mocks/MockToken.sol | test tokeni |
@@ -81,15 +80,11 @@ Airdrop:      backend Claim(account,deadline) imzalar ─▶ getReward() ─▶ 
 | PredictionMarket (uygulama; piyasalar klondur) | Nurachain 1020 | 0x5b24628a7bB7d9c7c091650A1737ab94Cc9496b3 |
 | PredictionPool (uygulama; havuzlar klondur) | Nurachain 1020 | 0x18e35954D826565AD7E1d0bB95c743c883fB9aaf |
 | PredictionTreasury | Nurachain 1020 | 0x785090fF1b50EaB9943284FF835eD67a9ea617Ba |
-| NuraProfileProxy (profil kaydı — `NuraProfile` ABI ile) | Nurachain 1020 | 0x8CFbcEf737BE3C67A52A20Ae3DCC685ACF759460 |
-| NuraProfile (proxy arkasındaki uygulama 1.0.0) | Nurachain 1020 | 0x8ff69542387343fe8a9e053779f23058fBbA7f71 |
-| NuraProfileLens | Nurachain 1020 | 0xE8BD8Fc19907274b3CF87Bd72F4cd92Ca3c62F05 |
-| SocialVerifier | Nurachain 1020 | 0xc81bF5e81a9aB9447eeE873b916538750f3161D8 |
 | diğerleri | Nurachain 1020 | Depoda bulunamadı — dağıtımda kaydedilir |
 
 ## Bütünsel güvenlik
 
-- Profil kaydı dışında hiçbir yerde proxy/yükseltme yok: `NuraProfile`, ERC-1967 proxy arkasında UUPS'tir, yalnızca iki adımlı sahibi yükseltebilir ve yöneticinin kullanıcı içeriğine erişimi yoktur. Diğer tüm sözleşmelerin davranışı dağıtımda kesinleşir.
+- Hiçbir yerde proxy/yükseltme yok: tüm sözleşmelerin davranışı dağıtımda kesinleşir.
 - Klon uygulamaları `_disableInitializers()` çağırır; başlatma, oluşturmayla atomiktir.
 - Para yolları checks-effects-interactions + storage tabanlı reentrancy kilitleri kullanır.
 - Yuvarlama her zaman havuzlar/hazine lehinedir.

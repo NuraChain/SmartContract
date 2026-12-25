@@ -16,7 +16,6 @@
 | `PredictionMarket` | forecast/PredictionMarket.sol | CPMM पूर्वानुमान बाज़ार (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | पैरिम्युचुअल बाज़ार |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | शुल्क कोष |
-| `NuraProfile` | profile/NuraProfile.sol | प्रोफ़ाइल रजिस्ट्री (UUPS): अद्वितीय यूज़रनेम, बहुभाषी फ़ील्ड, एक्सटेंशन |
 | `FeeMath` / `MarketMath` | forecast/libraries | गणित लाइब्रेरीज़ |
 | `WNURA` | token/WNURA.sol | रैप्ड नेटिव कॉइन (WETH9) |
 | `MockToken` | mocks/MockToken.sol | टेस्ट टोकन |
@@ -81,15 +80,11 @@ Airdrop:       बैकएंड Claim(account,deadline) साइन करत
 | PredictionMarket (इम्प्लीमेंटेशन; मार्केट क्लोन हैं) | Nurachain 1020 | 0x5b24628a7bB7d9c7c091650A1737ab94Cc9496b3 |
 | PredictionPool (इम्प्लीमेंटेशन; पूल क्लोन हैं) | Nurachain 1020 | 0x18e35954D826565AD7E1d0bB95c743c883fB9aaf |
 | PredictionTreasury | Nurachain 1020 | 0x785090fF1b50EaB9943284FF835eD67a9ea617Ba |
-| NuraProfileProxy (प्रोफ़ाइल रजिस्ट्री — `NuraProfile` ABI के साथ) | Nurachain 1020 | 0x8CFbcEf737BE3C67A52A20Ae3DCC685ACF759460 |
-| NuraProfile (प्रॉक्सी के पीछे इम्प्लीमेंटेशन 1.0.0) | Nurachain 1020 | 0x8ff69542387343fe8a9e053779f23058fBbA7f71 |
-| NuraProfileLens | Nurachain 1020 | 0xE8BD8Fc19907274b3CF87Bd72F4cd92Ca3c62F05 |
-| SocialVerifier | Nurachain 1020 | 0xc81bF5e81a9aB9447eeE873b916538750f3161D8 |
 | शेष | Nurachain 1020 | रिपॉज़िटरी में नहीं मिला — डिप्लॉय के समय दर्ज |
 
 ## समग्र सुरक्षा
 
-- प्रोफ़ाइल रजिस्ट्री के अलावा कहीं भी प्रॉक्सी/अपग्रेड नहीं: `NuraProfile` एक ERC-1967 प्रॉक्सी के पीछे UUPS है, केवल उसका दो-चरणीय मालिक अपग्रेड कर सकता है, और एडमिन के पास उपयोगकर्ता सामग्री तक कोई रास्ता नहीं है। बाकी सभी का व्यवहार डिप्लॉयमेंट पर तय होता है।
+- कहीं भी प्रॉक्सी/अपग्रेड नहीं: सभी कॉन्ट्रैक्ट का व्यवहार डिप्लॉयमेंट पर तय होता है।
 - क्लोन implementations `_disableInitializers()` कॉल करते हैं; initialization निर्माण के साथ atomic है।
 - पैसों के रास्ते checks-effects-interactions + storage आधारित reentrancy locks का पालन करते हैं।
 - राउंडिंग हमेशा पूल/ट्रेज़री के पक्ष में।

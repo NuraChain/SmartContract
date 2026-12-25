@@ -16,7 +16,6 @@ Documentación de todos los contratos del repositorio, generada del código fuen
 | `PredictionMarket` | forecast/PredictionMarket.sol | mercado de predicción CPMM (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | mercado parimutual |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | tesorería de comisiones |
-| `NuraProfile` | profile/NuraProfile.sol | registro de perfiles (UUPS): usuario único, campos multilingües, extensiones |
 | `FeeMath` / `MarketMath` | forecast/libraries | librerías matemáticas |
 | `WNURA` | token/WNURA.sol | nativo envuelto (WETH9) |
 | `MockToken` | mocks/MockToken.sol | token de prueba |
@@ -82,15 +81,11 @@ Airdrop:      el backend firma Claim(account,deadline) ─▶ getReward() ─▶
 | PredictionMarket (implementación; los mercados son clones) | Nurachain 1020 | 0x5b24628a7bB7d9c7c091650A1737ab94Cc9496b3 |
 | PredictionPool (implementación; los pools son clones) | Nurachain 1020 | 0x18e35954D826565AD7E1d0bB95c743c883fB9aaf |
 | PredictionTreasury | Nurachain 1020 | 0x785090fF1b50EaB9943284FF835eD67a9ea617Ba |
-| NuraProfileProxy (el registro de perfiles — usar el ABI de `NuraProfile`) | Nurachain 1020 | 0x8CFbcEf737BE3C67A52A20Ae3DCC685ACF759460 |
-| NuraProfile (implementación 1.0.0 tras el proxy) | Nurachain 1020 | 0x8ff69542387343fe8a9e053779f23058fBbA7f71 |
-| NuraProfileLens | Nurachain 1020 | 0xE8BD8Fc19907274b3CF87Bd72F4cd92Ca3c62F05 |
-| SocialVerifier | Nurachain 1020 | 0xc81bF5e81a9aB9447eeE873b916538750f3161D8 |
 | resto | Nurachain 1020 | No consta en el repositorio — se registra al desplegar |
 
 ## Seguridad transversal
 
-- Sin proxies ni actualizaciones salvo el registro de perfiles: `NuraProfile` es un UUPS tras un proxy ERC-1967, actualizable solo por su propietario en dos pasos, y el administrador no tiene acceso al contenido de los usuarios. El comportamiento de todo lo demás queda fijado al desplegar.
+- Sin proxies ni actualizaciones: el comportamiento de todos los contratos queda fijado al desplegar.
 - Las implementaciones de clones llaman `_disableInitializers()`; la inicialización es atómica con la creación.
 - Rutas de dinero con checks-effects-interactions y cerrojos de reentrancia en almacenamiento.
 - El redondeo siempre favorece a los pozos/tesorería.

@@ -43,15 +43,6 @@ function probes(deployer: string) {
       { name: "QuoterV2", args: [deployer, deployer] },
       { name: "TickLens", args: [] },
     ],
-    // The proxy is not probed: its constructor delegatecalls `initialize` into the
-    // implementation, so it can only be estimated against a real implementation address.
-    // The lens and verifier only store the addresses they are given.
-    profile: [
-      { name: "NuraForwarder", args: [] },
-      { name: "NuraProfile", args: [deployer] },
-      { name: "NuraProfileLens", args: [deployer] },
-      { name: "SocialVerifier", args: [deployer, deployer, deployer] },
-    ],
     // The vault's referee, fee, ceiling and wait are deploy parameters, and its constructor
     // only checks and stores them, so these estimate the gas the real ones will.
     baziche: [

@@ -49,7 +49,7 @@ try {
 // alone, "bazichelooks" contracts/baziche/ArcadeLooks.sol alone and "bazichediamonds"
 // contracts/baziche/ArcadeDiamonds.sol alone, so the vault, the achievements, the shop, the
 // gifts' contract, the markets and the looks a chain already holds are not deployed a second time.
-const DEPLOYABLE = ["token", "wnura", "airdrop", "univ3", "forecast", "profile", "baziche", "bazicheshop", "bazichetips", "bazichemarkets", "bazichelooks", "bazichediamonds"] as const;
+const DEPLOYABLE = ["token", "wnura", "airdrop", "univ3", "forecast", "baziche", "bazicheshop", "bazichetips", "bazichemarkets", "bazichelooks", "bazichediamonds"] as const;
 
 // contracts/univ3 is vendored Uniswap, pinned to the compiler it was audited and deployed
 // with, so the build needs three compilers. Hardhat picks one per file from the pragma;
@@ -185,26 +185,6 @@ const FORECAST_OVERRIDES = Object.fromEntries(
   ]),
 );
 
-// contracts/profile is the UUPS profile registry. It compiles with the repo's 0.8.28 profile
-// (cancun, runs 200) plus viaIR, for one reason: Nurachain enforces EIP-170 at exactly
-// 24576 bytes, and the legacy pipeline lands NuraProfile at ~25.4 KB. The Yul pipeline
-// brings it well under the limit with room for future implementation versions, and
-// removes the stack-too-deep ceiling the lens projections otherwise hit. Applied to the
-// whole folder so the lens, the proxy, the extensions and the mocks share one build.
-const PROFILE_OVERRIDES = Object.fromEntries(
-  solidityFiles("contracts/profile").map((file) => [
-    file,
-    {
-      version: "0.8.28",
-      settings: {
-        viaIR: true,
-        optimizer: { enabled: true, runs: 200 },
-        evmVersion: "cancun",
-      },
-    },
-  ]),
-);
-
 /** Native coin ticker per network. Only used to label the airdrop prompts. */
 const COIN: Record<string, string> = {
   nurachain: "NURA",
@@ -265,7 +245,7 @@ function journalPathFor(deploymentId: string): string {
   return resolve(deploymentDir(deploymentId), "journal.jsonl");
 }
 
-/** Module prefixes ("forecast", "profile", …) with futures recorded in a deployment. */
+/** Module prefixes ("forecast", "baziche", …) with futures recorded in a deployment. */
 function modulesInDeployment(deploymentId: string): string[] {
   const addresses = resolve(deploymentDir(deploymentId), "deployed_addresses.json");
   if (!existsSync(addresses)) return [];
@@ -819,8 +799,8 @@ export default defineConfig({
   // production profile, so either difference is one that lands on-chain.
   solidity: {
     profiles: {
-      default: { isolated: true, compilers: COMPILERS, overrides: { ...V3_OVERRIDES, ...FORECAST_OVERRIDES, ...PROFILE_OVERRIDES } },
-      production: { isolated: true, compilers: COMPILERS, overrides: { ...V3_OVERRIDES, ...FORECAST_OVERRIDES, ...PROFILE_OVERRIDES } },
+      default: { isolated: true, compilers: COMPILERS, overrides: { ...V3_OVERRIDES, ...FORECAST_OVERRIDES } },
+      production: { isolated: true, compilers: COMPILERS, overrides: { ...V3_OVERRIDES, ...FORECAST_OVERRIDES } },
     },
   },
 

@@ -21,7 +21,6 @@
 | [PredictionPool.md](PredictionPool.md) | ‏`PredictionPool` | forecast/PredictionPool.sol | بازار پاری‌موچل |
 | [PredictionTreasury.md](PredictionTreasury.md) | ‏`PredictionTreasury` | forecast/PredictionTreasury.sol | مخزن کارمزد |
 | [FeeMath.md](FeeMath.md) / [MarketMath.md](MarketMath.md) | کتابخانه‌ها | forecast/libraries | library |
-| [NuraProfile.md](NuraProfile.md) | ‏`NuraProfile` (+ `NuraProfileProxy`، `NuraProfileLens`، `SocialVerifier`) | profile/NuraProfile.sol | رجیستری پروفایل UUPS |
 | [WNURA.md](WNURA.md) | ‏`WNURA` | token/WNURA.sol | wrapped-native |
 | [MockToken.md](MockToken.md) | ‏`MockToken` | mocks/MockToken.sol | توکن dev/test |
 | [TestAndVendoredContracts.md](TestAndVendoredContracts.md) | ماک‌ها + یونی‌سواپ V3 | various | تستی/vendored |
@@ -125,17 +124,11 @@ WNURA (مستقل)، MockToken ──▶ OZ ERC20 (تست)
 | PredictionMarket (پیاده‌سازی؛ بازارها کلون هستند) | Nurachain 1020 | ‏0x5b24628a7bB7d9c7c091650A1737ab94Cc9496b3 |
 | PredictionPool (پیاده‌سازی؛ پول‌ها کلون هستند) | Nurachain 1020 | ‏0x18e35954D826565AD7E1d0bB95c743c883fB9aaf |
 | PredictionTreasury | Nurachain 1020 | ‏0x785090fF1b50EaB9943284FF835eD67a9ea617Ba |
-| NuraProfileProxy (رجیستری پروفایل — با ABI ‏`NuraProfile`) | Nurachain 1020 | ‏0x8CFbcEf737BE3C67A52A20Ae3DCC685ACF759460 |
-| NuraProfile (پیاده‌سازی 1.0.0 پشت پراکسی) | Nurachain 1020 | ‏0x8ff69542387343fe8a9e053779f23058fBbA7f71 |
-| NuraProfileLens | Nurachain 1020 | ‏0xE8BD8Fc19907274b3CF87Bd72F4cd92Ca3c62F05 |
-| SocialVerifier | Nurachain 1020 | ‏0xc81bF5e81a9aB9447eeE873b916538750f3161D8 |
 | بقیه | Nurachain 1020 | Not found in repository — فقط هنگام دیپلوی ثبت می‌شود |
 
 ## امنیت سراسری
 
-- به‌جز رجیستری پروفایل، هیچ‌جا پروکسی/ارتقاء وجود ندارد: ‏`NuraProfile` پشت پراکسی ERC-1967 و
-  از نوع UUPS است، فقط مالکِ دو مرحله‌ای می‌تواند ارتقا دهد و ادمین هیچ مسیری به محتوای کاربران
-  ندارد (ببینید [NuraProfile.md](NuraProfile.md)). رفتار بقیهٔ قراردادها هنگام دیپلوی قطعی می‌شود.
+- هیچ‌جا پروکسی/ارتقاء وجود ندارد: رفتار همهٔ قراردادها هنگام دیپلوی قطعی می‌شود.
 - پیاده‌سازی‌های کلون `_disableInitializers()` دارند و initialize هم‌تراکنش با ساخت است.
 - مسیرهای پولی CEI + قفل reentrancy مبتنی بر storage.
 - گرد کردن همیشه به نفع استخرها/خزانه است.

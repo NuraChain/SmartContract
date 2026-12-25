@@ -1,6 +1,6 @@
 # Nura Chain Smart Contracts
 
-This repository contains the Solidity smart contracts and deployment modules used across the **Nura Chain** ecosystem. It brings together ERC-20 bridge tokens, wrapped NURA, token distribution, Uniswap V3 infrastructure, on-chain forecasting, user profiles and the Baziche gaming contracts.
+This repository contains the Solidity smart contracts and deployment modules used across the **Nura Chain** ecosystem. It brings together ERC-20 bridge tokens, wrapped NURA, token distribution, Uniswap V3 infrastructure, on-chain forecasting and the Baziche gaming contracts.
 
 The project uses **Hardhat 3**, **ethers.js** and **OpenZeppelin Contracts 5.x**. It includes deployment scripts, preflight checks, automated tests and security-focused fuzz and invariant suites.
 
@@ -13,7 +13,6 @@ The project uses **Hardhat 3**, **ethers.js** and **OpenZeppelin Contracts 5.x**
 | Airdrop | Signature-based token distribution |
 | UniV3 | Uniswap V3-style factory, pools, router, positions and oracle |
 | Forecast | On-chain forecast and market-related contracts |
-| Profile | Upgradeable Nura profile registry, lens and extension interface |
 | Baziche | Arcade vault, shop, tips, markets and cosmetic/achievement contracts |
 
 Deployments are separated into Hardhat Ignition modules so individual contract groups can be built and deployed independently. Review the network configuration and run the preflight checks before sending a deployment transaction.
@@ -98,7 +97,6 @@ npx hardhat deploy --sc wnura    --network nurachain   # only contracts/token/WN
 npx hardhat deploy --sc airdrop  --network nurachain   # only contracts/airdrop
 npx hardhat deploy --sc univ3    --network nurachain   # only contracts/univ3
 npx hardhat deploy --sc forecast --network nurachain   # only contracts/forecast
-npx hardhat deploy --sc profile  --network nurachain   # only contracts/profile
 npx hardhat deploy --sc baziche  --network nurachain   # only contracts/baziche
 npx hardhat deploy --sc bazicheshop --network nurachain   # only contracts/baziche/ArcadeShop.sol
 npx hardhat deploy --sc bazichetips --network nurachain   # only contracts/baziche/ArcadeTips.sol
@@ -119,7 +117,6 @@ npm run deploy:nurachain:wnura
 npm run deploy:nurachain:airdrop
 npm run deploy:nurachain:univ3
 npm run deploy:nurachain:forecast
-npm run deploy:nurachain:profile
 npm run deploy:nurachain:baziche
 npm run deploy:nurachain:bazicheshop
 npm run deploy:nurachain:bazichetips
@@ -235,16 +232,12 @@ npm run deploy:nurachain:wnura
 npm run deploy:nurachain:airdrop
 npm run deploy:nurachain:univ3
 npm run deploy:nurachain:forecast
-npm run deploy:nurachain:profile
 npm run deploy:nurachain:baziche
 npm run deploy:nurachain:bazicheshop
 npm run deploy:nurachain:bazichetips
 npm run deploy:nurachain:bazichemarkets
 npm run deploy:nurachain:bazichelooks
 npm run deploy:nurachain:bazichediamonds
-
-# 3. Register the profile registry's verifier extension and print its state
-npm run setup:nurachain:profile
 ```
 
 Run the preflight first. It estimates deployment gas against the actual node, which
@@ -483,45 +476,6 @@ npm run deploy:nurachain:univ3
 and switch on the protocol's cut of swap fees (up to 1/4). Moving it to a multisig is a
 deliberate manual step — `factory.setOwner(multisig)`: handing away control should not be
 a side effect of a deploy script.
-
-## The profile registry
-
-`contracts/profile` is a decentralized, extensible identity primitive: one profile per
-address, a globally unique case-normalized username, localizable key/value fields, unlimited
-websites / images / socials (and any item kind an application invents), owner-approved
-operators, two-step transfer with a recovery address, and a curated registry of extension
-contracts that attest data into their own namespace on a profile. It is UUPS-upgradeable
-behind an ERC-1967 proxy, keeps its state in one ERC-7201 namespace, and compiles with
-`viaIR` so it fits Nurachain's exact EIP-170 limit with room for future versions.
-
-The design rule everything follows from: **the core stores no schema.** Every value is
-addressed by `(profile, key, language)`; every list item is a bag of such values under a
-free-form `kind`. Adding a field, a language, a platform or a whole "wallets" section is a
-transaction, not a redeploy. New *logic* (verification, reputation, achievements) is a
-sidecar extension the core never calls into.
-
-```solidity
-uint256 id = profile.createProfile("alice", "Alice Doe", "Builder", "ipfs://…avatar");
-profile.setLocalizedField(id, "bio", "fa", "توسعه‌دهنده بلاکچین و سازنده Nura Chain");
-profile.addWebsite(id, "https://nurachain.net", "Nura Chain");
-profile.addSocial(id, "farcaster", "alice", "https://warpcast.com/alice");
-profile.addItem(id, "wallet", [FieldInput("chain", "", "bitcoin"), FieldInput("address", "", "bc1q…")]);
-
-lens.getFullProfile(aliceAddress, "fa");   // everything above, resolved in Persian with fallback
-```
-
-Three addresses matter: the **proxy** (`NuraProfileProxy`, writes + primitive reads, ABI
-`NuraProfile`), the **lens** (`NuraProfileLens`, `getProfile(address, lang)`, `getFullProfile`,
-typed and paged collection getters — stateless and replaceable), and the reference
-**`SocialVerifier`** extension (EIP-712-attested "this profile owns handle X on platform Y").
-The contract admin can upgrade, curate extensions and reserve usernames — and has no path to
-any user's content; the test suite asserts that function by function.
-
-Deploy with `npm run deploy:nurachain:profile`, then `npm run setup:nurachain:profile` to
-register the verifier; upgrade with `npm run upgrade:nurachain:profile`. The full design
-rationale, data model, gas table, security review and frontend integration guide are in
-[`contracts/profile/README.md`](contracts/profile/README.md); the per-function reference is
-[`docs/contracts/NuraProfile.md`](docs/contracts/NuraProfile.md).
 
 ## The arcade vault
 
@@ -767,9 +721,7 @@ Narrower slices, for when you are working on one thing:
 
 ```bash
 npm run test:fuzz      # property tests only (256 randomised runs each)
-npm run test:invariant # stateful invariant runs over the profile registry and the arcade vault
-npm run test:profile   # the profile registry, its lens, its extension and its upgrade path
-npm run gas:profile    # gas table for every profile operation
+npm run test:invariant # stateful invariant runs over the arcade vault, shop, tips and markets
 npm run test:security  # signature binding, reentrancy, access control, admin bounds
 npm run test:scripts   # the deployment layer: input parsing + every Ignition module
 
@@ -785,13 +737,13 @@ Two runners, because they are good at different things.
 | Suite | Files | Covers |
 | ----- | ----- | ------ |
 | Mocha / TypeScript | `test/**/*.test.ts` | Behaviour, events, revert reasons, access control, signature binding, reentrancy, AMM integration, and the deployment layer |
-| Solidity | `contracts/**/test/*.t.sol` | Property tests over the profile registry's inputs, plus stateful invariant runs against its item lists |
+| Solidity | `contracts/**/test/*.t.sol` | Property tests over the arcade contracts' inputs, plus stateful invariant runs over what they hold and owe |
 
 The Solidity suite is Hardhat 3's native runner. It needs no Foundry install and no
 `forge-std` dependency — cheatcodes are reached through the hevm address directly, and
 `targetContracts()` restricts the invariant fuzzer the way `StdInvariant` would.
 
-Three groups are worth knowing about specifically:
+Two groups are worth knowing about specifically:
 
 - **`test/scripts/params.test.ts`** — the pure functions every deployment input passes
   through, from `scripts/lib/params.ts`. A reward parsed as wei instead of coin is a pool
@@ -801,11 +753,6 @@ Three groups are worth knowing about specifically:
   in-process chain and inspected. Without these a module could name a contract that no
   longer exists or pass constructor arguments in the wrong order and the whole suite would
   still be green, because everything else deploys with `ethers.deployContract`.
-- **`test/Profile.test.ts`** — the profile registry from every caller's point of view, plus an
-  upgrade to a V2 mock that must keep every profile intact, and an "indexer" that replays the
-  event stream and diffs the result against the lens. `contracts/profile/test/*.t.sol` adds the
-  properties (any two username spellings that fold to the same bytes collide; any value up to
-  the cap round-trips) and the item-list invariants under random adds, removes and transfers.
 
 ### Determinism
 
@@ -828,10 +775,6 @@ Two rules worth keeping, both learned from breakage rather than taste:
 ```
 contracts/token/BridgeToken.sol         100.00% lines   100.00% branches
 contracts/airdrop/Airdrop.sol           100.00% lines   100.00% branches
-contracts/profile/NuraProfile.sol       100.00% lines   100.00% statements
-contracts/profile/NuraProfileLens.sol   100.00% lines   100.00% statements
-contracts/profile/libraries/ProfileStrings.sol   100.00% lines   100.00% statements
-contracts/profile/extensions/SocialVerifier.sol  100.00% lines   100.00% statements
 contracts/baziche/ArcadeVault.sol       100.00% lines   100.00% statements
 contracts/baziche/ArcadeShop.sol        100.00% lines   100.00% statements
 ```
@@ -884,10 +827,6 @@ router computes moves with it.
 - **V3 TWAPs are not safe to price against yet.** The oracle is only as expensive to
   manipulate as the liquidity behind it, and this chain's pools are shallow.
   See the oracle note under [The V3 swap](#the-oracle-needs-a-bigger-buffer-here-than-on-ethereum).
-- **The profile registry's owner key can upgrade it.** UUPS means whoever holds the
-  `NuraProfile` owner can replace the implementation. Ownership is two-step and the owner has
-  no path to user content, but an upgrade can add one. Move it to a multisig before users
-  depend on it, and treat `upgradeToAndCall` as the most sensitive call in this repo.
 - **The arcade vault's referee says who won.** Its key lives on the Arcade server. The
   contract keeps it to stakes players signed and to the players of each game, but whoever
   holds it can pay a locked pot to the wrong player among those seated. Revoking
@@ -931,25 +870,12 @@ contracts/baziche/
   test/VaultInvariant.t.sol  the vault holds every wei it owes under random sequences
   test/ShopFuzz.t.sol        properties over prices, shares, refunds and forged quotes
   test/ShopInvariant.t.sol   the shop holds every wei it owes under random sequences
-contracts/profile/
-  NuraProfile.sol            UUPS profile registry: usernames, localized fields, items, extensions
-  NuraProfileProxy.sol       the ERC-1967 proxy — the address everyone uses
-  NuraProfileLens.sol        stateless read model: getProfile, getFullProfile, typed/paged getters
-  ProfileTypes.sol           shared structs; ProfileErrors.sol: file-level custom errors
-  interfaces/                INuraProfile (full surface + events), IProfileExtension (handshake)
-  libraries/                 ProfileKeys (well-known keys/kinds), ProfileStrings (validation, packing)
-  extensions/SocialVerifier.sol   reference extension: EIP-712-attested platform handles
-  mocks/ProfileMocks.sol     configurable extension, non-extension, V2 implementation, tests only
-  test/ProfileFuzz.t.sol     properties over usernames, keys, languages, values, item lists
-  test/ProfileInvariant.t.sol  item-list and ownership invariants under random sequences
-  README.md                  design, data model, gas, security review, frontend integration
 ignition/modules/
   token.ts                   deploys contracts/token   (--sc token): the bridge tokens
   wnura.ts                   deploys contracts/token/WNURA.sol alone (--sc wnura)
   airdrop.ts                 deploys contracts/airdrop (--sc airdrop)
   univ3.ts                   deploys contracts/univ3   (--sc univ3)
   forecast.ts                deploys contracts/forecast (--sc forecast)
-  profile.ts                 deploys contracts/profile (--sc profile): impl, proxy, lens, verifier
   baziche.ts                 deploys contracts/baziche (--sc baziche): achievements and vault
   bazicheshop.ts            deploys contracts/baziche/ArcadeShop.sol alone (--sc bazicheshop)
   bazichetips.ts            deploys contracts/baziche/ArcadeTips.sol alone (--sc bazichetips)
@@ -959,9 +885,6 @@ ignition/modules/
 scripts/
   preflight.ts               pre-deploy check: chain id, funding, gas, contract sizes, paid tables
   write-init-code-hash.ts    regenerates the V3 pool init code hash
-  profile-setup.ts           registers the verifier extension on the profile registry, prints state
-  profile-upgrade.ts         UUPS upgrade with owner, size and proxiableUUID checks
-  profile-gas.ts             gas table for every profile operation
   lib/params.ts              deployment input parsing and formatting, shared and tested
 test/
   BridgeToken.test.ts        49 tests: roles, mint, burn, pause, permit security, rescue
@@ -978,8 +901,6 @@ test/
   univ3/Router.test.ts       20 tests: single/multi-hop, slippage, native, quoter
   univ3/Positions.test.ts    20 tests: NFT lifecycle, permit, tokenURI
   univ3/Oracle.test.ts       12 tests: observations, TWAP, cardinality at 3s blocks
-  Profile.test.ts            70 tests: usernames, localization, items, operators, transfer,
-                             extensions, verifier, upgrade, event replay
   scripts/params.test.ts     24 tests: deployment input parsing, away from any network
   scripts/modules.test.ts    Ignition module deployments: every module deployed and inspected
 .github/workflows/ci.yml     build, Mocha, Solidity fuzz/invariant, coverage

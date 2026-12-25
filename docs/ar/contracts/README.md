@@ -17,7 +17,6 @@
 | `PredictionMarket` | forecast/PredictionMarket.sol | سوق تنبؤ CPMM (‏ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | سوق تنبؤ باريموتيول |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | خزانة الرسوم |
-| `NuraProfile` | profile/NuraProfile.sol | سجل الملفات الشخصية (UUPS): اسم مستخدم فريد، حقول متعددة اللغات، إضافات |
 | `FeeMath` / `MarketMath` | forecast/libraries | مكتبات رياضية |
 | `WNURA` | token/WNURA.sol | العملة الأصلية المغلّفة (WETH9) |
 | `MockToken` | mocks/MockToken.sol | رمز تجريبي للاختبار |
@@ -85,10 +84,6 @@
 | PredictionMarket (التنفيذ؛ الأسواق نسخ clone) | Nurachain 1020 | ‏0x5b24628a7bB7d9c7c091650A1737ab94Cc9496b3 |
 | PredictionPool (التنفيذ؛ المجمّعات نسخ clone) | Nurachain 1020 | ‏0x18e35954D826565AD7E1d0bB95c743c883fB9aaf |
 | PredictionTreasury | Nurachain 1020 | ‏0x785090fF1b50EaB9943284FF835eD67a9ea617Ba |
-| NuraProfileProxy (سجل الملفات الشخصية — استخدم ABI ‏`NuraProfile`) | Nurachain 1020 | ‏0x8CFbcEf737BE3C67A52A20Ae3DCC685ACF759460 |
-| NuraProfile (التنفيذ 1.0.0 خلف الوكيل) | Nurachain 1020 | ‏0x8ff69542387343fe8a9e053779f23058fBbA7f71 |
-| NuraProfileLens | Nurachain 1020 | ‏0xE8BD8Fc19907274b3CF87Bd72F4cd92Ca3c62F05 |
-| SocialVerifier | Nurachain 1020 | ‏0xc81bF5e81a9aB9447eeE873b916538750f3161D8 |
 | الباقي | Nurachain 1020 | غير موجود في المستودع — يُسجَّل وقت النشر |
 
 ## الأمان الشامل

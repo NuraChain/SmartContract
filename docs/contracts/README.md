@@ -35,7 +35,6 @@ vendored code are covered by dedicated files as noted below.
 | [PredictionTreasury.md](PredictionTreasury.md) | `PredictionTreasury` | `contracts/forecast/PredictionTreasury.sol` | fee sink |
 | [FeeMath.md](FeeMath.md) | `FeeMath` | `contracts/forecast/libraries/FeeMath.sol` | library |
 | [MarketMath.md](MarketMath.md) | `MarketMath` | `contracts/forecast/libraries/MarketMath.sol` | library |
-| [NuraProfile.md](NuraProfile.md) | `NuraProfile` (+ `NuraProfileProxy`, `NuraProfileLens`, `SocialVerifier`) | `contracts/profile/NuraProfile.sol` | UUPS profile registry |
 | [WNURA.md](WNURA.md) | `WNURA` | `contracts/token/WNURA.sol` | wrapped-native token |
 | [ArcadeVault.md](ArcadeVault.md) | `ArcadeVault` | `contracts/arcade/ArcadeVault.sol` | native-coin stakes for Arcade's paid tables |
 | [ArcadeDiamonds.md](ArcadeDiamonds.md) | `ArcadeDiamonds` | `contracts/baziche/ArcadeDiamonds.sol` | ERC20 token: Diamonds, Arcade's in-game currency |
@@ -170,17 +169,11 @@ Airdrop:
 | PredictionMarket *(implementation; markets are clones)* | Nurachain 1020 | `0x5b24628a7bB7d9c7c091650A1737ab94Cc9496b3` |
 | PredictionPool *(implementation; pools are clones)* | Nurachain 1020 | `0x18e35954D826565AD7E1d0bB95c743c883fB9aaf` |
 | PredictionTreasury | Nurachain 1020 | `0x785090fF1b50EaB9943284FF835eD67a9ea617Ba` |
-| NuraProfileProxy *(the profile registry — use the `NuraProfile` ABI)* | Nurachain 1020 | `0x8CFbcEf737BE3C67A52A20Ae3DCC685ACF759460` |
-| NuraProfile *(implementation 1.0.0 behind the proxy)* | Nurachain 1020 | `0x8ff69542387343fe8a9e053779f23058fBbA7f71` |
-| NuraProfileLens | Nurachain 1020 | `0xE8BD8Fc19907274b3CF87Bd72F4cd92Ca3c62F05` |
-| SocialVerifier | Nurachain 1020 | `0xc81bF5e81a9aB9447eeE873b916538750f3161D8` |
 | everything else | Nurachain 1020 | Not found in repository — recorded at deploy time only |
 
 ## Cross-Cutting Security Posture
 
-- No proxy upgrades except the profile registry: `NuraProfile` is UUPS behind an ERC-1967
-  proxy, upgradeable only by its two-step owner, with no admin path to user content (see
-  [NuraProfile.md](NuraProfile.md)). Everything else has its behaviour fixed at deployment.
+- No proxy upgrades: every contract has its behaviour fixed at deployment.
 - Clone implementations `_disableInitializers()`; clones initialize atomically at
   creation (no takeover window).
 - Money paths use checks-effects-interactions plus storage-based reentrancy locks.

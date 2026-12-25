@@ -16,7 +16,6 @@ Documentation de tous les contrats du dépôt, générée à partir du code sour
 | `PredictionMarket` | forecast/PredictionMarket.sol | marché de prédiction CPMM (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | marché parimutuel |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | trésorerie des frais |
-| `NuraProfile` | profile/NuraProfile.sol | registre de profils (UUPS) : nom unique, champs multilingues, extensions |
 | `FeeMath` / `MarketMath` | forecast/libraries | bibliothèques mathématiques |
 | `WNURA` | token/WNURA.sol | natif enveloppé (WETH9) |
 | `MockToken` | mocks/MockToken.sol | jeton de test |
@@ -81,15 +80,11 @@ Airdrop :      le backend signe Claim(account,deadline) ─▶ getReward() ─�
 | PredictionMarket (implémentation ; les marchés sont des clones) | Nurachain 1020 | 0x5b24628a7bB7d9c7c091650A1737ab94Cc9496b3 |
 | PredictionPool (implémentation ; les pools sont des clones) | Nurachain 1020 | 0x18e35954D826565AD7E1d0bB95c743c883fB9aaf |
 | PredictionTreasury | Nurachain 1020 | 0x785090fF1b50EaB9943284FF835eD67a9ea617Ba |
-| NuraProfileProxy (le registre de profils — utiliser l'ABI `NuraProfile`) | Nurachain 1020 | 0x8CFbcEf737BE3C67A52A20Ae3DCC685ACF759460 |
-| NuraProfile (implémentation 1.0.0 derrière le proxy) | Nurachain 1020 | 0x8ff69542387343fe8a9e053779f23058fBbA7f71 |
-| NuraProfileLens | Nurachain 1020 | 0xE8BD8Fc19907274b3CF87Bd72F4cd92Ca3c62F05 |
-| SocialVerifier | Nurachain 1020 | 0xc81bF5e81a9aB9447eeE873b916538750f3161D8 |
 | autres | Nurachain 1020 | Introuvable dans le dépôt — consigné au déploiement |
 
 ## Sécurité transversale
 
-- Aucun proxy ni mise à niveau, sauf le registre de profils : `NuraProfile` est un UUPS derrière un proxy ERC-1967, mis à niveau uniquement par son propriétaire en deux étapes, et l'administrateur n'a aucun accès au contenu des utilisateurs. Le comportement de tout le reste est figé au déploiement.
+- Aucun proxy ni mise à niveau : le comportement de tous les contrats est figé au déploiement.
 - Les implémentations de clones appellent `_disableInitializers()` et l'initialisation est atomique avec la création.
 - Les chemins monétaires suivent checks-effects-interactions avec verrous de réentrance en stockage.
 - L'arrondi favorise toujours les cagnottes/trésorerie.

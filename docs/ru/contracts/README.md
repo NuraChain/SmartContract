@@ -16,7 +16,6 @@
 | `PredictionMarket` | forecast/PredictionMarket.sol | рынок предсказаний CPMM (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | пари-мютуэль рынок |
 | `PredictionTreasury` | forecast/PredictionTreasury.sol | казначейство комиссий |
-| `NuraProfile` | profile/NuraProfile.sol | реестр профилей (UUPS): уникальные имена, многоязычные поля, расширения |
 | `FeeMath` / `MarketMath` | forecast/libraries | математические библиотеки |
 | `WNURA` | token/WNURA.sol | обёртка нативной монеты (WETH9) |
 | `MockToken` | mocks/MockToken.sol | тестовый токен |
@@ -81,15 +80,11 @@ Airdrop:       бэкенд подписывает Claim(account,deadline) ─�
 | PredictionMarket (реализация; рынки — клоны) | Nurachain 1020 | 0x5b24628a7bB7d9c7c091650A1737ab94Cc9496b3 |
 | PredictionPool (реализация; пулы — клоны) | Nurachain 1020 | 0x18e35954D826565AD7E1d0bB95c743c883fB9aaf |
 | PredictionTreasury | Nurachain 1020 | 0x785090fF1b50EaB9943284FF835eD67a9ea617Ba |
-| NuraProfileProxy (реестр профилей — использовать ABI `NuraProfile`) | Nurachain 1020 | 0x8CFbcEf737BE3C67A52A20Ae3DCC685ACF759460 |
-| NuraProfile (реализация 1.0.0 за прокси) | Nurachain 1020 | 0x8ff69542387343fe8a9e053779f23058fBbA7f71 |
-| NuraProfileLens | Nurachain 1020 | 0xE8BD8Fc19907274b3CF87Bd72F4cd92Ca3c62F05 |
-| SocialVerifier | Nurachain 1020 | 0xc81bF5e81a9aB9447eeE873b916538750f3161D8 |
 | остальные | Nurachain 1020 | Не найдено в репозитории — фиксируется при деплое |
 
 ## Сквозной уровень безопасности
 
-- Прокси и обновлений нет нигде, кроме реестра профилей: `NuraProfile` — UUPS за прокси ERC-1967, обновлять может только его двухэтапный владелец, и у администратора нет доступа к данным пользователей. Поведение остальных контрактов фиксируется при деплое.
+- Прокси и обновлений нет нигде: поведение всех контрактов фиксируется при деплое.
 - Реализации клонов вызывают `_disableInitializers()`; инициализация атомарна с созданием.
 - Денежные пути следуют checks-effects-interactions со storage-блокировками от реентерабельности.
 - Округление всегда в пользу пулов/казначейства.

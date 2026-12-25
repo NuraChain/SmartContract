@@ -11,7 +11,6 @@ Documentation de tous les contrats du dépôt, générée à partir du code sour
 | --- | --- | --- |
 | `BridgeToken` | contracts/token/BridgeToken.sol | base ERC20 abstraite |
 | `BridgeUSDT` / `BridgeBNB` / `BridgeETH` / `BridgeBTC` | token/*.sol | jetons de pont (18 décimales) |
-| `Airdrop` | airdrop/Airdrop.sol | distribution de pièce native signée EIP-712 |
 | `PredictionFactory` | forecast/PredictionFactory.sol | fabrique de clones + registre |
 | `PredictionMarket` | forecast/PredictionMarket.sol | marché de prédiction CPMM (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | marché parimutuel |
@@ -52,7 +51,6 @@ Tous deux sont enregistrés dans la même fabrique et partagent les statuts du c
 | Contrat | Rôles | Pouvoirs critiques |
 | --- | --- | --- |
 | Jetons de pont | DEFAULT_ADMIN/MINTER/BURNER/PAUSER | frappe sans garantie, brûlure confiscatoire, pause globale, sauvetage |
-| Airdrop | DEFAULT_ADMIN/PAUSER/SIGNER | vidage, revalorisation, pause ; le signataire détermine l'éligibilité |
 | Fabrique Forecast | ADMIN_ROLE | créer des marchés (frais ≤ 10 %), résoudre/annuler tous les marchés, rediriger les trésoreries |
 | Marchés | font confiance à leur controller (la fabrique) | cycle de vie uniquement via le relais de la fabrique |
 | Trésorerie | propriétaire Ownable2Step | retirer tous les frais, changer le bénéficiaire |
@@ -65,7 +63,6 @@ Chaque module Ignition accorde le rôle admin au déployeur par défaut — migr
 Trader CPMM :  buy{value}(i,minOut,deadline) ─▶ frais ─▶ Treasury ; après MarketResolved(w) : redeem()
 Parier Pool :  bet{value}(i) jusqu'à lockTime ─▶ resolve par l'admin ─▶ claim() proportionnel
 Pont :         le relayer frappe à l'entrée ; BURNER brûle à la sortie
-Airdrop :      le backend signe Claim(account,deadline) ─▶ getReward() ─▶ paiement natif
 ```
 
 ## Informations de déploiement enregistrées

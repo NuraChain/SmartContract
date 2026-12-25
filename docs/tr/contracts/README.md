@@ -11,7 +11,6 @@ Depodaki tüm sözleşmelerin belgeleri, `contracts/` altındaki gerçek kaynakt
 | --- | --- | --- |
 | `BridgeToken` | contracts/token/BridgeToken.so­l | soyut ERC20 tabanı |
 | `BridgeUSDT` / `BridgeBNB` / `BridgeETH` / `BridgeBTC` | token/*.sol | köprü tokenları (18 ondalık) |
-| `Airdrop` | airdrop/Airdrop.sol | EIP-712 imzalı yerel coin dağıtımı |
 | `PredictionFactory` | forecast/PredictionFactory.sol | klon fabrikası + kayıt defteri |
 | `PredictionMarket` | forecast/PredictionMarket.sol | CPMM tahmin piyasası (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | parimütüel piyasa |
@@ -52,7 +51,6 @@ Arayüzler (`IPredictionFactory`, `IPredictionMarket`, `IPredictionPool`,
 | Sözleşme | Roller | Kritik yetkiler |
 | --- | --- | --- |
 | Köprü tokenları | DEFAULT_ADMIN/MINTER/BURNER/PAUSER | karşılıksız mint, el koyma yanması, genel duraklatma, kurtarma |
-| Airdrop | DEFAULT_ADMIN/PAUSER/SIGNER | boşaltma, yeniden fiyatlama, duraklatma; imzalayan uygunluğu belirler |
 | Forecast fabrikası | ADMIN_ROLE | piyasa oluşturmak (komisyon ≤ %10), hepsini çözmek/iptal etmek, hazineyi yönlendirmek |
 | Piyasalar | controller'larına (fabrika) güvenir | yaşam döngüsü yalnızca fabrika rölesi üzerinden |
 | Hazine | Ownable2Step sahibi | tüm komisyonları çekmek, alıcıyı değiştirmek |
@@ -65,7 +63,6 @@ Her Ignition modülü varsayılan olarak admin rolünü dağıtana verir — ger
 CPMM işlemi:  buy{value}(i,minOut,deadline) ─▶ fee ─▶ Treasury ; MarketResolved(w) sonrası: redeem()
 Pool bahsi:   bet{value}(i) lockTime'a kadar ─▶ admin resolve ─▶ claim() oransal
 Köprü:        relay girişte mint yapar; BURNER çıkışta yakar
-Airdrop:      backend Claim(account,deadline) imzalar ─▶ getReward() ─▶ yerel ödeme
 ```
 
 ## Kayıtlı dağıtım bilgileri

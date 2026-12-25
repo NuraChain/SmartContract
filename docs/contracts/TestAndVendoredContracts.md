@@ -8,7 +8,6 @@ they exist for the test suites, or are vendored third-party code.
 | File | Contract | Role |
 | --- | --- | --- |
 | `contracts/forecast/mocks/ReentrantBuyer.sol` | `ReentrantBuyer` | Attempts a re-entrant `buy` against a `PredictionMarket` clone during a callback; proves the storage reentrancy lock holds. |
-| `contracts/airdrop/mocks/AirdropMocks.sol` | `IAirdrop` (interface), `ReentrantClaimer`, `RejectingClaimer` | `ReentrantClaimer` re-enters `getReward` from its receive path (blocked by guard + CEI); `RejectingClaimer` refuses payouts to prove failed sends cannot corrupt claim state. |
 
 None of these hold funds in production deployments and none are referenced by Ignition
 modules.

@@ -11,7 +11,6 @@
 | --- | --- | --- |
 | `BridgeToken` | contracts/token/BridgeToken.sol | абстрактная база ERC20 |
 | `BridgeUSDT` / `BridgeBNB` / `BridgeETH` / `BridgeBTC` | token/*.sol | мостовые токены (18 знаков) |
-| `Airdrop` | airdrop/Airdrop.sol | раздача нативной монеты с подписью EIP-712 |
 | `PredictionFactory` | forecast/PredictionFactory.sol | фабрика клонов + реестр |
 | `PredictionMarket` | forecast/PredictionMarket.sol | рынок предсказаний CPMM (ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | пари-мютуэль рынок |
@@ -52,7 +51,6 @@
 | Контракт | Роли | Критичные полномочия |
 | --- | --- | --- |
 | Мостовые токены | DEFAULT_ADMIN/MINTER/BURNER/PAUSER | эмиссия без обеспечения, конфискационное сжигание, глобальная пауза, спасение |
-| Airdrop | DEFAULT_ADMIN/PAUSER/SIGNER | опустошение, переоценка, пауза; подписант определяет право на получение |
 | Фабрика Forecast | ADMIN_ROLE | создание рынков (комиссия ≤ 10%), разрешение/отмена всех, перенаправление казначейств |
 | Рынки | доверяют controller (фабрика) | жизненный цикл только через релей фабрики |
 | Казначейство | владелец Ownable2Step | вывод всех комиссий, смена получателя |
@@ -65,7 +63,6 @@
 Торговля CPMM: buy{value}(i,minOut,deadline) ─▶ fee ─▶ Treasury ; после MarketResolved(w): redeem()
 Ставка Pool:   bet{value}(i) до lockTime ─▶ resolve админом ─▶ claim() пропорционально
 Мост:          релей минтит на входе; BURNER сжигает на выходе
-Airdrop:       бэкенд подписывает Claim(account,deadline) ─▶ getReward() ─▶ нативная выплата
 ```
 
 ## Записанные данные деплоя

@@ -12,7 +12,6 @@
 | --- | --- | --- |
 | `BridgeToken` | ‏contracts/token/BridgeToken.sol | أساس ERC20 مجرّد (abstract) |
 | `BridgeUSDT` / `BridgeBNB` / `BridgeETH` / `BridgeBTC` | token/*.sol | رموز ممثلة للجسر (18 رقمًا عشريًا) |
-| `Airdrop` | airdrop/Airdrop.sol | توزيع عملة أصلية موقّع بـ EIP-712 |
 | `PredictionFactory` | forecast/PredictionFactory.sol | مصنع استنساخ + سجل |
 | `PredictionMarket` | forecast/PredictionMarket.sol | سوق تنبؤ CPMM (‏ERC-1155) |
 | `PredictionPool` | forecast/PredictionPool.sol | سوق تنبؤ باريموتيول |
@@ -56,7 +55,6 @@
 | العقد | الأدوار | صلاحيات حرجة |
 | --- | --- | --- |
 | رموز الجسر | DEFAULT_ADMIN/MINTER/BURNER/PAUSER | ضرب بلا دعم، إحراق مصادَر، إيقاف شامل، إنقاذ |
-| Airdrop | DEFAULT_ADMIN/PAUSER/SIGNER | تصفية، إعادة تسعير، إيقاف؛ الموقّع يحدد الاستحقاق |
 | مصنع Forecast | ADMIN_ROLE | إنشاء الأسواق (رسوم ≤ 10%)، حل/إلغاء كل سوق، تغيير الخزينة |
 | الأسواق | تثق بـ controller (المصنع) | دورة الحياة عبر رلي المصنع فقط |
 | Treasury | مالك Ownable2Step | سحب كل الرسوم، تغيير المستلم |
@@ -69,7 +67,6 @@
 تداول CPMM:  buy{value}(i,minOut,deadline) ─▶ رسوم ─▶ Treasury ؛ بعد MarketResolved(w): redeem()
 رهان Pool:   bet{value}(i) حتى lockTime ─▶ حل الأدمين ─▶ claim() تناسبيًا للفائزين
 الجسر:       الرلّي يضرب عند الإيداع؛ BURNER يحرق عند الخروج
-التوزيع:     الخادم يوقّع Claim(account,deadline) ─▶ getReward() ─▶ دفع أصلي
 ```
 
 ## معلومات النشر المسجلة

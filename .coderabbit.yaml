@@ -22,7 +22,7 @@ reviews:
         Review as production-grade security-critical Solidity.
         - Check access control, ownership, roles, upgradeability, reentrancy, checks-effects-interactions, arithmetic/precision, token accounting, approvals, callbacks, and external calls.
         - Check signature validation, nonce/replay protection, EIP-712 domain separation, permit flows, oracle assumptions, flash-loan interactions, and denial-of-service/griefing risks.
-        - For mint/burn/airdrop/bridge logic, verify authorization, supply invariants, replay resistance, recipient validation, and double-claim prevention.
+        - For mint/burn/bridge logic, verify authorization, supply invariants, replay resistance, recipient validation, and double-claim prevention.
         - Flag unsafe assumptions about ERC20/ERC721/ERC1155 behavior and fee-on-transfer/rebasing tokens where relevant.
         - Treat deployment addresses, chain IDs, roles, initialization, and upgrade admin configuration as security-critical.
     - path: "**/*.{ts,js}"

@@ -1,15 +1,11 @@
 import "dotenv/config";
 
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
-import { createInterface } from "node:readline/promises";
 
 import { configVariable, defineConfig, task } from "hardhat/config";
 import { ArgumentType } from "hardhat/types/arguments";
 import hardhatToolboxMochaEthers from "@nomicfoundation/hardhat-toolbox-mocha-ethers";
-
-import { coinAmount, parseClaims, parseFromFile, parseReward } from "./scripts/lib/params.ts";
 
 // ── Nurachain Ignition patch ────────────────────────────────────────────
 // Nurachain (1020) returns baseFeePerGas=0 but enforces 47 gwei floor.
@@ -49,7 +45,7 @@ try {
 // alone, "bazichelooks" contracts/baziche/ArcadeLooks.sol alone and "bazichediamonds"
 // contracts/baziche/ArcadeDiamonds.sol alone, so the vault, the achievements, the shop, the
 // gifts' contract, the markets and the looks a chain already holds are not deployed a second time.
-const DEPLOYABLE = ["token", "wnura", "airdrop", "univ3", "forecast", "baziche", "bazicheshop", "bazichetips", "bazichemarkets", "bazichelooks", "bazichediamonds"] as const;
+const DEPLOYABLE = ["token", "wnura", "univ3", "forecast", "baziche", "bazicheshop", "bazichetips", "bazichemarkets", "bazichelooks", "bazichediamonds"] as const;
 
 // contracts/univ3 is vendored Uniswap, pinned to the compiler it was audited and deployed
 // with, so the build needs three compilers. Hardhat picks one per file from the pragma;
@@ -184,11 +180,6 @@ const FORECAST_OVERRIDES = Object.fromEntries(
     },
   ]),
 );
-
-/** Native coin ticker per network. Only used to label the airdrop prompts. */
-const COIN: Record<string, string> = {
-  nurachain: "NURA",
-};
 
 // ── deploy logger ──────────────────────────────────────────────────────────
 // Writes to console and to logs/deploy-<network>-<sc>-<timestamp>.log so a
@@ -436,109 +427,6 @@ function dumpJournalOnFailure(deploymentId: string, logFile: string): void {
   }
 }
 
-async function readParametersFile(file: string): Promise<Record<string, Record<string, unknown>>> {
-  const path = resolve(process.cwd(), file);
-  let raw: string;
-
-  try {
-    raw = await readFile(path, "utf8");
-  } catch {
-    throw new Error(`Cannot read the --parameters file: ${path}`);
-  }
-
-  try {
-    return JSON.parse(raw);
-  } catch {
-    // Ignition itself accepts JSON5, but the airdrop values get merged into this
-    // object before they are handed on, so it has to survive a round trip here.
-    throw new Error(`The --parameters file is not valid JSON: ${path}`);
-  }
-}
-
-/**
- * Asks on the terminal, retrying until the answer parses. stdin is opened on first
- * use and has to be closed, so a run that supplies every value up front never touches
- * the terminal at all.
- */
-function terminalReader() {
-  let rl: ReturnType<typeof createInterface> | undefined;
-
-  return {
-    async ask(question: string, parse: (answer: string) => bigint): Promise<bigint> {
-      if (process.stdin.isTTY !== true) {
-        throw new Error(
-          "Nothing to ask on — stdin is not a terminal. Pass --max-claims and --reward, " +
-            'or set maxClaims and rewardAmount under "airdrop" in the --parameters file.',
-        );
-      }
-
-      rl ??= createInterface({ input: process.stdin, output: process.stdout });
-
-      for (;;) {
-        try {
-          return parse(await rl.question(question));
-        } catch (error) {
-          console.log(`  ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
-    },
-
-    close() {
-      rl?.close();
-    },
-  };
-}
-
-/**
- * Settles the two airdrop values that must not be guessed on your behalf: the claim
- * cap, which is immutable once deployed, and the per-claim reward. They come from
- * --max-claims / --reward, or from the --parameters file, or — failing both — from a
- * question at the terminal. There is deliberately no default: a cap typed by accident
- * is a cap you live with, and the pool it commits you to funding is real money.
- */
-async function resolveAirdropParameters(
-  fileParameters: Record<string, unknown>,
-  networkName: string,
-  options: { maxClaims?: string; reward?: string },
-): Promise<{ maxClaims: bigint; rewardAmount: bigint }> {
-  const coin = COIN[networkName] ?? "native coin";
-
-  let maxClaims =
-    options.maxClaims === undefined
-      ? parseFromFile(fileParameters.maxClaims, "airdrop.maxClaims")
-      : parseClaims(options.maxClaims);
-
-  let rewardAmount =
-    options.reward === undefined
-      ? parseFromFile(fileParameters.rewardAmount, "airdrop.rewardAmount")
-      : parseReward(options.reward);
-
-  if (maxClaims === undefined || rewardAmount === undefined) {
-    console.log(
-      "contracts/airdrop needs a claim cap and a per-claim reward. The cap is immutable\n" +
-        "once deployed, so neither has a default — answer, or re-run with --max-claims\n" +
-        "and --reward.\n",
-    );
-  }
-
-  const terminal = terminalReader();
-  try {
-    maxClaims ??= await terminal.ask("  Maximum number of claims: ", parseClaims);
-    rewardAmount ??= await terminal.ask(`  Reward per claim, in ${coin}: `, parseReward);
-  } finally {
-    terminal.close();
-  }
-
-  console.log(
-    `\n  Cap:    ${maxClaims.toLocaleString("en-US")} claims (immutable)\n` +
-      `  Reward: ${coinAmount(rewardAmount)} ${coin} per claim\n` +
-      `  Pool:   ${coinAmount(maxClaims * rewardAmount)} ${coin} to cover every claim, sent to the\n` +
-      `          deployed address afterwards — this module does not fund it.\n`,
-  );
-
-  return { maxClaims, rewardAmount };
-}
-
 const deployTask = task("deploy", "Deploy one contracts/<folder> group to the selected network")
   .addOption({
     name: "sc",
@@ -566,19 +454,7 @@ const deployTask = task("deploy", "Deploy one contracts/<folder> group to the se
     name: "verify",
     description: "Verify the deployed contracts on the configured block explorer",
   })
-  .addOption({
-    name: "maxClaims",
-    description: "airdrop only: hard cap on claims, e.g. 50000. Asked for if omitted",
-    type: ArgumentType.STRING_WITHOUT_DEFAULT,
-    defaultValue: undefined,
-  })
-  .addOption({
-    name: "reward",
-    description: "airdrop only: coin paid per claim, in whole coin, e.g. 200. Asked for if omitted",
-    type: ArgumentType.STRING_WITHOUT_DEFAULT,
-    defaultValue: undefined,
-  })
-  .setInlineAction(async ({ sc, parameters, reset, verify, maxClaims, reward, deploymentId }, hre) => {
+  .setInlineAction(async ({ sc, parameters, reset, verify, deploymentId }, hre) => {
     const choices = DEPLOYABLE.join(", ");
 
     if (sc === undefined) {
@@ -586,9 +462,6 @@ const deployTask = task("deploy", "Deploy one contracts/<folder> group to the se
     }
     if (!DEPLOYABLE.includes(sc as (typeof DEPLOYABLE)[number])) {
       throw new Error(`Unknown --sc "${sc}". Pick one of: ${choices}`);
-    }
-    if (sc !== "airdrop" && (maxClaims !== undefined || reward !== undefined)) {
-      throw new Error(`--max-claims and --reward only apply to --sc airdrop, not --sc ${sc}.`);
     }
 
     const networkName = hre.globalOptions.network as string;
@@ -674,36 +547,12 @@ const deployTask = task("deploy", "Deploy one contracts/<folder> group to the se
       }
     }
 
-    // Ignition's --parameters takes either a path or a literal JSON5 string. The airdrop
-    // values are settled here rather than in the module, so they go on as a string with
-    // whatever the file already held merged underneath. Every other group hands the path
-    // straight through, which is what keeps JSON5 files working for them.
-    let resolvedParameters = parameters;
-
-    if (sc === "airdrop") {
-      const fileParameters = parameters === undefined ? {} : await readParametersFile(parameters);
-      const airdrop = await resolveAirdropParameters(
-        fileParameters.airdrop ?? {},
-        hre.globalOptions.network,
-        { maxClaims, reward },
-      );
-
-      resolvedParameters = JSON.stringify({
-        ...fileParameters,
-        airdrop: {
-          ...fileParameters.airdrop,
-          maxClaims: `${airdrop.maxClaims}n`,
-          rewardAmount: `${airdrop.rewardAmount}n`,
-        },
-      });
-    }
-
     deployLog(`[deploy] → calling ignition deploy  module=ignition/modules/${sc}.ts  deploymentId=${deployment}  effectiveReset=${String(effectiveReset)}`, logFile);
     const t0 = Date.now();
     try {
       await hre.tasks.getTask(["ignition", "deploy"]).run({
         modulePath: `ignition/modules/${sc}.ts`,
-        parameters: resolvedParameters,
+        parameters,
         deploymentId: deployment,
         reset: effectiveReset,
         verify,

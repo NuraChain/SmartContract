@@ -15,11 +15,7 @@ import { artifacts, network } from "hardhat";
  * a preflight is cheap and finding out about the second group later is not.
  */
 
-/**
- * Representative constructor args per contract, only used to estimate gas. The
- * airdrop's real cap and reward are answered at deploy time; constructor gas does not
- * depend on what they are, only that they are non-zero.
- */
+/** Representative constructor args per contract, only used to estimate gas. */
 function probes(deployer: string) {
   return {
     token: [
@@ -27,9 +23,6 @@ function probes(deployer: string) {
       { name: "BridgeBNB", args: [deployer] },
       { name: "BridgeETH", args: [deployer] },
       { name: "BridgeBTC", args: [deployer] },
-    ],
-    airdrop: [
-      { name: "Airdrop", args: [deployer, deployer, 50_000n, 200n * 10n ** 18n] },
     ],
     // WNURA and Multicall3 are already live on Nurachain, so neither is probed here.
     // Every constructor below only stores its arguments, which is why passing the
@@ -266,24 +259,6 @@ async function main() {
     throw new Error(
       `Deployer is underfunded: has ${ethers.formatEther(balance)}, needs ~${ethers.formatEther(cost)}`,
     );
-  }
-
-  // The airdrop pays out of its own balance, so deployment cost is not the real bill.
-  // The cap and reward are chosen at deploy time, so the pool is only known then —
-  // set AIRDROP_MAX_CLAIMS and AIRDROP_REWARD (in whole coin) to price one here.
-  const maxClaims = process.env.AIRDROP_MAX_CLAIMS;
-  const reward = process.env.AIRDROP_REWARD;
-
-  if (maxClaims !== undefined && reward !== undefined) {
-    const pool = BigInt(maxClaims) * ethers.parseEther(reward);
-    const claims = BigInt(maxClaims).toLocaleString("en-US");
-    console.log(`Airdrop pool:   ${ethers.formatEther(pool)} (native) to cover ${claims} claims at ${reward} each,`);
-    console.log(`                sent to the Airdrop address after deployment — not included above.`);
-  } else {
-    console.log(`Airdrop pool:   maxClaims * rewardAmount, both answered when you run`);
-    console.log(`                \`hardhat deploy --sc airdrop\`, and sent to the Airdrop address`);
-    console.log(`                afterwards — not included above. Set AIRDROP_MAX_CLAIMS and`);
-    console.log(`                AIRDROP_REWARD to price a cap here.`);
   }
 
   console.log(`\nReady to deploy.`);

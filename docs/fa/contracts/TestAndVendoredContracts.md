@@ -10,7 +10,6 @@
 | فایل | قرارداد | نقش |
 | --- | --- | --- |
 | `contracts/forecast/mocks/ReentrantBuyer.sol` | `ReentrantBuyer` | در حین callback تلاش به buy مجدد روی کلون PredictionMarket می‌کند؛ اثبات سلامت قفل reentrancy مبتنی بر storage. |
-| `contracts/airdrop/mocks/AirdropMocks.sol` | `IAirdrop` (اینترفیس)، ‏`ReentrantClaimer`, `RejectingClaimer` | اولی از مسیر receive دوباره getReward می‌زند (با گارد + CEI بسته می‌شود)؛ دومی پرداخت را رد می‌کند تا ثابت شود send ناموفق state ادعا را خراب نمی‌کند. |
 
 هیچ‌کدام در دیپلوی‌های production وجوه نگه نمی‌دارند و هیچ ماژول Ignitionی به آن‌ها
 اشاره نمی‌کند.

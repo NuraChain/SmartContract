@@ -28,7 +28,6 @@ vendored code are covered by dedicated files as noted below.
 | [BridgeBNB.md](BridgeBNB.md) | `BridgeBNB` | `contracts/token/BridgeBNB.sol` | ERC20 token |
 | [BridgeETH.md](BridgeETH.md) | `BridgeETH` | `contracts/token/BridgeETH.sol` | ERC20 token |
 | [BridgeBTC.md](BridgeBTC.md) | `BridgeBTC` | `contracts/token/BridgeBTC.sol` | ERC20 token |
-| [Airdrop.md](Airdrop.md) | `Airdrop` | `contracts/airdrop/Airdrop.sol` | native-coin airdrop |
 | [PredictionFactory.md](PredictionFactory.md) | `PredictionFactory` | `contracts/forecast/PredictionFactory.sol` | clone factory + registry |
 | [PredictionMarket.md](PredictionMarket.md) | `PredictionMarket` | `contracts/forecast/PredictionMarket.sol` | CPMM market (ERC-1155) |
 | [PredictionPool.md](PredictionPool.md) | `PredictionPool` | `contracts/forecast/PredictionPool.sol` | parimutuel market |
@@ -103,8 +102,6 @@ PredictionFactory
 
 BridgeUSDT / BridgeBNB ──▶ BridgeToken ──▶ OZ ERC20 stack (Burnable/Pausable/Permit/AccessControl)
 
-Airdrop ──▶ OZ AccessControl + Pausable + ReentrancyGuard + EIP712 + ECDSA
-
 WNURA (standalone Dapphub WETH9 lineage), MockToken ──▶ OZ ERC20 (tests)
 ```
 
@@ -113,12 +110,11 @@ WNURA (standalone Dapphub WETH9 lineage), MockToken ──▶ OZ ERC20 (tests)
 | Contract | Roles / keys | Critical powers |
 | --- | --- | --- |
 | Bridge tokens | `DEFAULT_ADMIN_ROLE`, `MINTER_ROLE`, `BURNER_ROLE`, `PAUSER_ROLE` | unbacked mint, confiscating burn, global pause, rescue sweep |
-| Airdrop | `DEFAULT_ADMIN_ROLE`, `PAUSER_ROLE`, `SIGNER_ROLE` | drain (`withdraw`), reprice, halt; signer decides eligibility |
 | Forecast factory | `ADMIN_ROLE` (+ DEFAULT admin of roles) | create markets (fees ≤ 10%), resolve/cancel every market, re-point treasuries |
 | Markets | trust their `controller` (the factory) | lifecycle only reachable through the factory relay |
 | Treasury | `Ownable2Step` owner | withdraw all fees, change recipient (two-step ownership) |
 
-Deployment wiring: each Ignition module (`ignition/modules/{token,airdrop,
+Deployment wiring: each Ignition module (`ignition/modules/{token,
 forecast,univ3}.ts`) grants its admin role(s) to the deployer by default — move them to
 a multisig before real value flows.
 
@@ -135,9 +131,6 @@ Bet a pool market:
 
 Bridge in/out:
   relayer mints on inbound proof ──▶ user; BURNER burns on exit
-
-Airdrop:
-  backend signs Claim(account,deadline) ──▶ user getReward() ──▶ native payout
 ```
 
 ## Main Admin Flows
@@ -154,7 +147,7 @@ Airdrop:
 - Fee policy: factory `setDefaultFees(feeBps)` (default for `feeBps=0` requests; the whole
   fee goes to the treasury),
   treasury `setFeeRecipient`/`withdraw`.
-- Recovery paths: `rescueERC20` (tokens), airdrop/treasury `withdraw`, forecast `sweepUnclaimed(marketId)` (a settled market's
+- Recovery paths: `rescueERC20` (tokens), treasury `withdraw`, forecast `sweepUnclaimed(marketId)` (a settled market's
   leftover collateral, one year after it settled).
 
 ## Deployment Information (recorded in repository)
@@ -192,11 +185,11 @@ vendored Uniswap V3 is documented at group level with provenance pointers
 ```text
 Documentation completed.
 
-Contracts discovered:            13 first-party concrete/library/mock groups
+Contracts discovered:            12 first-party concrete/library/mock groups
                                  (+ vendored Uniswap V3 tree, group-level doc)
-Contracts documented:            13
+Contracts documented:            12
 Functions discovered/documented: all public/external/internal functions of the
-                                 13 first-party units are covered by their files
+                                 12 first-party units are covered by their files
 Events documented:               18 shared/file-level events + inherited standards
 Errors documented:               17 shared errors + per-contract errors
 Modifiers documented:            onlyController, nonReentrant, onlyController-only

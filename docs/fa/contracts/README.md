@@ -15,7 +15,6 @@
 | [BridgeBNB.md](BridgeBNB.md) | ‏`BridgeBNB` | token/BridgeBNB.sol | توکن ERC20 |
 | [BridgeETH.md](BridgeETH.md) | ‏`BridgeETH` | token/BridgeETH.sol | توکن ERC20 |
 | [BridgeBTC.md](BridgeBTC.md) | ‏`BridgeBTC` | token/BridgeBTC.sol | توکن ERC20 |
-| [Airdrop.md](Airdrop.md) | ‏`Airdrop` | airdrop/Airdrop.sol | ایردراپ کوین بومی |
 | [PredictionFactory.md](PredictionFactory.md) | ‏`PredictionFactory` | forecast/PredictionFactory.sol | کارخانهٔ کلون + رجیستری |
 | [PredictionMarket.md](PredictionMarket.md) | ‏`PredictionMarket` | forecast/PredictionMarket.sol | بازار CPMM (ERC-1155) |
 | [PredictionPool.md](PredictionPool.md) | ‏`PredictionPool` | forecast/PredictionPool.sol | بازار پاری‌موچل |
@@ -79,7 +78,6 @@ PredictionFactory
     └── PredictionTypes/Events/Errors
 
 BridgeUSDT / BridgeBNB ──▶ BridgeToken ──▶ استک OZ ERC20
-Airdrop ──▶ OZ AccessControl + Pausable + ReentrancyGuard + EIP712 + ECDSA
 WNURA (مستقل)، MockToken ──▶ OZ ERC20 (تست)
 ```
 
@@ -88,7 +86,6 @@ WNURA (مستقل)، MockToken ──▶ OZ ERC20 (تست)
 | قرارداد | نقش‌ها | اختیارات بحرانی |
 | --- | --- | --- |
 | توکن‌های پل | DEFAULT_ADMIN/MINTER/BURNER/PAUSER | ضرب بدون پشتوانه، سوزاندن مصادره‌ای، pause سراسری، sweep |
-| Airdrop | DEFAULT_ADMIN/PAUSER/SIGNER | تخلیه، قیمت‌گذاری مجدد، توقف؛ signer تعیین صلاحیت |
 | کارخانهٔ Forecast | ADMIN_ROLE + مالک + امضاکننده‌های حل | ساخت بازار (کارمزد ≤ ۱۰٪)، cancel، تغییر خزانه‌ها؛ حل نیازمند حد نصاب N-از-M (مثلاً ۳ از ۵)؛ مالک می‌تواند مجموعه را عوض کند |
 | بازارها | به controller (کارخانه) اعتماد دارند | چرخهٔ حیات فقط از طریق رلهٔ کارخانه |
 | Treasury | مالک Ownable2Step | برداشت همهٔ کارمزدها، تغییر گیرنده |
@@ -107,9 +104,6 @@ WNURA (مستقل)، MockToken ──▶ OZ ERC20 (تست)
 
 پل ورود/خروج:
   رله روی ورود mint می‌کند؛ BURNER روی خروج می‌سوزاند
-
-ایردراپ:
-  بک‌اند Claim(account,deadline) را امضا می‌کند ─▶ getReward() ─▶ پرداخت بومی
 ```
 
 ## اطلاعات دیپلوی ثبت‌شده

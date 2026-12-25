@@ -1,7 +1,6 @@
 import { expect } from "chai";
 import { network } from "hardhat";
 
-import airdropModule from "../../ignition/modules/airdrop.ts";
 import bazicheModule from "../../ignition/modules/baziche.ts";
 import bazicheShopModule from "../../ignition/modules/bazicheshop.ts";
 import bazicheTipsModule from "../../ignition/modules/bazichetips.ts";
@@ -27,27 +26,6 @@ const { ethers, ignition } = await network.getOrCreate();
  * @dev These deploy for real, so they are slower than the unit tests. Deliberately so: a
  *      module is a deployment plan, and the only honest way to test a plan is to run it.
  */
-
-/**
- * Asserts a deployment rejects, and that it rejects for the stated reason.
- *
- * Written out rather than using chai-as-promised's `rejectedWith`: that matcher works at
- * runtime but is not in the chai types this repo loads, so `npm run typecheck` fails on it.
- */
-async function expectDeployToFail(promise: Promise<unknown>, reason: RegExp) {
-  let message: string | undefined;
-
-  try {
-    await promise;
-  } catch (error) {
-    message = error instanceof Error ? error.message : String(error);
-  }
-
-  expect(message, "expected the deployment to be rejected, but it succeeded").to.not.equal(
-    undefined,
-  );
-  expect(message).to.match(reason);
-}
 
 describe("ignition modules", () => {
   describe("token", () => {
@@ -97,35 +75,6 @@ describe("ignition modules", () => {
 
       await wnura["deposit()"]({ value: 1n });
       expect(await wnura.balanceOf(deployer.address)).to.equal(1n);
-    });
-  });
-
-  describe("airdrop", () => {
-    it("deploys with the cap and reward it is given", async () => {
-      const [deployer, signer] = await ethers.getSigners();
-      const maxClaims = 50_000n;
-      const rewardAmount = 200n * 10n ** 18n;
-
-      const { airdrop } = await ignition.deploy(airdropModule, {
-        parameters: { airdrop: { maxClaims, rewardAmount, signer: signer.address } },
-      });
-
-      expect(await airdrop.maxClaims()).to.equal(maxClaims);
-      expect(await airdrop.rewardAmount()).to.equal(rewardAmount);
-      expect(await airdrop.hasRole(await airdrop.SIGNER_ROLE(), signer.address)).to.equal(true);
-      expect(
-        await airdrop.hasRole(await airdrop.DEFAULT_ADMIN_ROLE(), deployer.address),
-      ).to.equal(true);
-
-      // The module deploys but deliberately does not fund; the pool starts empty.
-      expect(await ethers.provider.getBalance(await airdrop.getAddress())).to.equal(0n);
-    });
-
-    it("refuses to deploy without the cap and reward, rather than inventing them", async () => {
-      // Both are immutable or money-shaped, so the module gives them no defaults. Going
-      // straight through `ignition deploy` has to fail here instead of guessing. Asserting
-      // on the message keeps this from passing on any unrelated error.
-      await expectDeployToFail(ignition.deploy(airdropModule), /validation error/i);
     });
   });
 

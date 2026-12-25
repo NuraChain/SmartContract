@@ -1,6 +1,6 @@
 # Nura Chain Smart Contracts
 
-This repository contains the Solidity smart contracts and deployment modules used across the **Nura Chain** ecosystem. It brings together ERC-20 bridge tokens, wrapped NURA, token distribution, Uniswap V3 infrastructure, on-chain forecasting and the Baziche gaming contracts.
+This repository contains the Solidity smart contracts and deployment modules used across the **Nura Chain** ecosystem. It brings together ERC-20 bridge tokens, wrapped NURA, Uniswap V3 infrastructure, on-chain forecasting and the Baziche gaming contracts.
 
 The project uses **Hardhat 3**, **ethers.js** and **OpenZeppelin Contracts 5.x**. It includes deployment scripts, preflight checks, automated tests and security-focused fuzz and invariant suites.
 
@@ -10,7 +10,6 @@ The project uses **Hardhat 3**, **ethers.js** and **OpenZeppelin Contracts 5.x**
 | --- | --- |
 | Bridge tokens | ERC-20 contracts for bridged USDT, BNB, ETH and BTC |
 | WNURA | Wrapped representation of the NURA native asset |
-| Airdrop | Signature-based token distribution |
 | UniV3 | Uniswap V3-style factory, pools, router, positions and oracle |
 | Forecast | On-chain forecast and market-related contracts |
 | Baziche | Arcade vault, shop, tips, markets and cosmetic/achievement contracts |
@@ -94,7 +93,6 @@ deploys `contracts/token/WNURA.sol` on its own. You deploy one group at a time w
 ```bash
 npx hardhat deploy --sc token    --network nurachain   # only contracts/token (bridge tokens)
 npx hardhat deploy --sc wnura    --network nurachain   # only contracts/token/WNURA.sol
-npx hardhat deploy --sc airdrop  --network nurachain   # only contracts/airdrop
 npx hardhat deploy --sc univ3    --network nurachain   # only contracts/univ3
 npx hardhat deploy --sc forecast --network nurachain   # only contracts/forecast
 npx hardhat deploy --sc baziche  --network nurachain   # only contracts/baziche
@@ -114,7 +112,6 @@ Or through npm:
 ```bash
 npm run deploy:nurachain:token
 npm run deploy:nurachain:wnura
-npm run deploy:nurachain:airdrop
 npm run deploy:nurachain:univ3
 npm run deploy:nurachain:forecast
 npm run deploy:nurachain:baziche
@@ -143,54 +140,21 @@ so `--reset` also forgets the addresses of every other group deployed to that ch
 To redeploy one group from scratch, give it its own folder instead:
 
 ```bash
-npx hardhat deploy --sc airdrop --network nurachain --deployment-id airdrop-v2
+npx hardhat deploy --sc token --network nurachain --deployment-id token-v2
 ```
-
-### The airdrop asks before it deploys
-
-`--sc airdrop` has two values it will not guess for you, and stops to ask:
-
-```
-contracts/airdrop needs a claim cap and a per-claim reward. The cap is immutable
-once deployed, so neither has a default — answer, or re-run with --max-claims
-and --reward.
-
-  Maximum number of claims: 50000
-  Reward per claim, in NURA: 200
-
-  Cap:    50,000 claims (immutable)
-  Reward: 200 NURA per claim
-  Pool:   10,000,000 NURA to cover every claim, sent to the
-          deployed address afterwards — this module does not fund it.
-```
-
-`maxClaims` is `immutable` in the contract — there is no setter, no upgrade, no second
-chance — and the two together decide how much coin you are committing to fund. That is
-why neither has a default: the wrong number here is not a number you get to change.
-
-Answer at the prompt, or supply them up front and skip the questions:
-
-```bash
-npx hardhat deploy --sc airdrop --network nurachain --max-claims 50000 --reward 200
-```
-
-`--reward` is in whole coin, not wei. Both are also read from the parameters file
-below, and anything found there is not asked about. A run with no terminal to ask on —
-CI, a piped shell — fails with that message rather than deploying a guess.
 
 ### Deploy parameters
 
-Both modules default the admin to the deploying account. To override, create
-`ignition/params.json` (gitignored) keyed by module name:
+The modules default the admin to the deploying account. To override that, or any other
+parameter a module takes, create `ignition/params.json` (gitignored) keyed by module name:
 
 ```json
 {
   "token":   { "admin": "0xYourMultisig" },
-  "airdrop": {
-    "admin":  "0xYourMultisig",
-    "signer": "0xYourBackendSignerAddress",
-    "maxClaims": "50000n",
-    "rewardAmount": "200000000000000000000n"
+  "baziche": {
+    "admin":    "0xYourMultisig",
+    "referee":  "0xTheArcadeServersKey",
+    "maxStake": "1000000000000000000000n"
   }
 }
 ```
@@ -198,13 +162,11 @@ Both modules default the admin to the deploying account. To override, create
 then pass it:
 
 ```bash
-npx hardhat deploy --sc airdrop --network nurachain --parameters ./ignition/params.json
+npx hardhat deploy --sc token --network nurachain --parameters ./ignition/params.json
 ```
 
-`maxClaims` and `rewardAmount` there are optional — include them to deploy without
-being asked, leave them out to answer at the prompt. Unlike `--reward`, `rewardAmount`
-in this file is in **wei**, in Ignition's `"<digits>n"` spelling for bigints. `--max-claims`
-and `--reward` win over the file if you pass both.
+Amounts in this file are in **wei**, in Ignition's `"<digits>n"` spelling for bigints. Each
+module's parameters are described at the top of its file in `ignition/modules/`.
 
 ## Deploying to Nurachain
 
@@ -229,7 +191,6 @@ npm run preflight:nurachain
 # 2. Deploy one group at a time
 npm run deploy:nurachain:token
 npm run deploy:nurachain:wnura
-npm run deploy:nurachain:airdrop
 npm run deploy:nurachain:univ3
 npm run deploy:nurachain:forecast
 npm run deploy:nurachain:baziche
@@ -290,89 +251,6 @@ Until then, verify by hand — flatten the source and paste it into the explorer
 ```bash
 npx hardhat flatten contracts/token/BridgeUSDT.sol > flat.sol
 ```
-
-## The airdrop
-
-`contracts/airdrop/Airdrop.sol` pays a fixed amount of native NURA to the first N
-eligible addresses that call `getReward`. One claim per address, ever. The amount and
-the cap are chosen at deploy time — see [the prompts above](#the-airdrop-asks-before-it-deploys);
-the worked examples below use 200 NURA and 50,000 claims.
-
-Eligibility is proven with an EIP-712 signature from a backend key holding
-`SIGNER_ROLE`. That is doing the real work: "one claim per address" on its own is
-worthless, because anyone can generate unlimited addresses and take every slot. The
-signature is what decides who is eligible; the on-chain checks only stop double claims
-and cap overruns.
-
-| Function | Who | What |
-| --- | --- | --- |
-| `getReward(deadline, signature)` | anyone with a valid signature | Claims `rewardAmount` once |
-| `fund()` / plain transfer | anyone | Adds to the payout pool |
-| `setRewardAmount(uint256)` | `DEFAULT_ADMIN_ROLE` | Changes the reward for *future* claims |
-| `withdraw(to, amount)` | `DEFAULT_ADMIN_ROLE` | Recovers leftover NURA |
-| `pause()` / `unpause()` | `PAUSER_ROLE` | Halts claiming |
-
-Views: `remainingClaims()`, `fundedClaims()`, `outstandingLiability()`, `hasClaimed(address)`,
-and `claimDigest(account, deadline)` for debugging signatures.
-
-### Funding it
-
-The contract pays from its own native balance, so **deploying is not enough**. Covering
-every claim needs `maxClaims * rewardAmount` sent to the deployed address — 10,000,000
-NURA at 50,000 x 200. The deploy prints that figure once you have answered. It pays out
-until the balance runs dry, then reverts with `InsufficientBalance` — so you can start
-partially funded and top up as you go.
-
-### Backend signing
-
-Your server signs an approval per eligible address. The signing key must hold
-`SIGNER_ROLE`:
-
-```ts
-import { Wallet } from "ethers";
-
-const signer = new Wallet(process.env.AIRDROP_SIGNER_KEY!);
-
-const domain = {
-  name: "Airdrop",
-  version: "1",
-  chainId: 1020,                  // Nurachain
-  verifyingContract: AIRDROP_ADDRESS,
-};
-
-const types = {
-  Claim: [
-    { name: "account", type: "address" },
-    { name: "deadline", type: "uint256" },
-  ],
-};
-
-// deadline is a unix timestamp; the signature is unusable after it
-const deadline = BigInt(Math.floor(Date.now() / 1000) + 24 * 3600);
-const signature = await signer.signTypedData(domain, types, { account, deadline });
-
-// hand { deadline, signature } to the frontend; the user calls:
-//   airdrop.getReward(deadline, signature)
-```
-
-The domain binds each signature to this contract on this chain, so one cannot be
-replayed against another deployment or a fork. Rotate the key any time with
-`grantRole(SIGNER_ROLE, newKey)` / `revokeRole(SIGNER_ROLE, oldKey)` — in-flight
-signatures from the old key stop working immediately.
-
-### Airdrop caveats
-
-- **The signer key is the whole security model.** Anyone who steals it can sign
-  themselves as many claims as the cap allows and drain the entire pool. Keep it off the
-  deployer machine, and prefer a separate key from `DEFAULT_ADMIN_ROLE`.
-- **`maxClaims` is immutable.** It is set once, in the constructor, from what you answer
-  at deploy time. Getting it wrong means redeploying and re-pointing everything at the
-  new address.
-- **`setRewardAmount` is not retroactive.** Lowering it after 10,000 people claimed
-  does not claw anything back.
-- **Claimers pay their own gas.** They need a small NURA balance before they can claim,
-  which is awkward if the airdrop is meant to be someone's first NURA. If you need
-  gasless claiming, that is a relayer/meta-transaction change — ask and I'll add it.
 
 ## The V3 swap
 
@@ -723,9 +601,9 @@ Narrower slices, for when you are working on one thing:
 npm run test:fuzz      # property tests only (256 randomised runs each)
 npm run test:invariant # stateful invariant runs over the arcade vault, shop, tips and markets
 npm run test:security  # signature binding, reentrancy, access control, admin bounds
-npm run test:scripts   # the deployment layer: input parsing + every Ignition module
+npm run test:scripts   # the deployment layer: every Ignition module
 
-npx hardhat test mocha test/Airdrop.test.ts        # one file
+npx hardhat test mocha test/BridgeToken.test.ts    # one file
 npx hardhat test mocha --grep "protocol fee"       # one describe
 npx hardhat test solidity --grep testFuzz_capacity # one property
 ```
@@ -743,12 +621,8 @@ The Solidity suite is Hardhat 3's native runner. It needs no Foundry install and
 `forge-std` dependency — cheatcodes are reached through the hevm address directly, and
 `targetContracts()` restricts the invariant fuzzer the way `StdInvariant` would.
 
-Two groups are worth knowing about specifically:
+One group is worth knowing about specifically:
 
-- **`test/scripts/params.test.ts`** — the pure functions every deployment input passes
-  through, from `scripts/lib/params.ts`. A reward parsed as wei instead of coin is a pool
-  short by eighteen orders of magnitude, and a cap parsed loosely is immutable once the
-  constructor runs, so they are tested away from any network.
 - **`test/scripts/modules.test.ts`** — every Ignition module, actually deployed to the
   in-process chain and inspected. Without these a module could name a contract that no
   longer exists or pass constructor arguments in the wrong order and the whole suite would
@@ -774,7 +648,6 @@ Two rules worth keeping, both learned from breakage rather than taste:
 
 ```
 contracts/token/BridgeToken.sol         100.00% lines   100.00% branches
-contracts/airdrop/Airdrop.sol           100.00% lines   100.00% branches
 contracts/baziche/ArcadeVault.sol       100.00% lines   100.00% statements
 contracts/baziche/ArcadeShop.sol        100.00% lines   100.00% statements
 ```
@@ -848,8 +721,6 @@ contracts/token/
   BridgeBTC.sol              Bridge BTC / BTC, 18 decimals
   WNURA.sol                  wrapped native coin (Dapphub WETH9, renamed); already live
                              on Nurachain, deployed separately by --sc wnura
-contracts/airdrop/
-  Airdrop.sol                capped native-coin airdrop, EIP-712 signature gated
 contracts/univ3/
   core/**                    vendored UniswapV3 core, solc 0.7.6
   periphery/**               router, position manager, quoter, descriptor, lenses
@@ -858,8 +729,6 @@ contracts/univ3/
   VENDORED.md, LICENSE       upstream versions, the GPL-2.0, and the expired BUSL
 contracts/mocks/
   MockToken.sol              dev-chain stand-in asset with optional faucet, tests only
-contracts/airdrop/
-  mocks/AirdropMocks.sol     re-entrant and payout-rejecting claimants, tests only
 contracts/baziche/
   ArcadeAchievements.sol     ERC-1155 achievements, backend-minted; per-id metadata URI, soulbound or tradeable per id
   ArcadeVault.sol            native-coin stakes for Arcade's paid tables: signed stakes, referee-paid pots, reclaim
@@ -873,7 +742,6 @@ contracts/baziche/
 ignition/modules/
   token.ts                   deploys contracts/token   (--sc token): the bridge tokens
   wnura.ts                   deploys contracts/token/WNURA.sol alone (--sc wnura)
-  airdrop.ts                 deploys contracts/airdrop (--sc airdrop)
   univ3.ts                   deploys contracts/univ3   (--sc univ3)
   forecast.ts                deploys contracts/forecast (--sc forecast)
   baziche.ts                 deploys contracts/baziche (--sc baziche): achievements and vault
@@ -885,10 +753,8 @@ ignition/modules/
 scripts/
   preflight.ts               pre-deploy check: chain id, funding, gas, contract sizes, paid tables
   write-init-code-hash.ts    regenerates the V3 pool init code hash
-  lib/params.ts              deployment input parsing and formatting, shared and tested
 test/
   BridgeToken.test.ts        49 tests: roles, mint, burn, pause, permit security, rescue
-  Airdrop.test.ts            44 tests: signature binding, replay, reentrancy, caps, admin
   ArcadeVault.test.ts        39 tests: stakes, signatures, payouts, refunds, reclaims, roles, gas
   ArcadeShop.test.ts         38 tests: quotes, signatures, inviters, claims, refunds, roles, reentrancy, gas
   ArcadeMarkets.test.ts      49 tests: tickets, terms, limits, settling, refunds, disputes, claims, roles, reentrancy, gas
@@ -901,7 +767,6 @@ test/
   univ3/Router.test.ts       20 tests: single/multi-hop, slippage, native, quoter
   univ3/Positions.test.ts    20 tests: NFT lifecycle, permit, tokenURI
   univ3/Oracle.test.ts       12 tests: observations, TWAP, cardinality at 3s blocks
-  scripts/params.test.ts     24 tests: deployment input parsing, away from any network
   scripts/modules.test.ts    Ignition module deployments: every module deployed and inspected
 .github/workflows/ci.yml     build, Mocha, Solidity fuzz/invariant, coverage
 hardhat.config.ts            three solc versions, networks, and the `deploy --sc` task

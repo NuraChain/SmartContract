@@ -8,6 +8,7 @@ they exist for the test suites, or are vendored third-party code.
 | File | Contract | Role |
 | --- | --- | --- |
 | `contracts/forecast/mocks/ReentrantBuyer.sol` | `ReentrantBuyer` | Attempts a re-entrant `buy` against a `PredictionMarket` clone during a callback; proves the storage reentrancy lock holds. |
+| `contracts/baziche/mocks/ContractWallet.sol` | `ContractWallet` | An ERC-1271 wallet that pays the Arcade contracts in Diamonds on its owner's signature. |
 
 None of these hold funds in production deployments and none are referenced by Ignition
 modules.

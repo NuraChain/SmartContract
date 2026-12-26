@@ -35,8 +35,11 @@ vendored code are covered by dedicated files as noted below.
 | [PredictionTreasury.md](PredictionTreasury.md) | `PredictionTreasury` | `contracts/forecast/PredictionTreasury.sol` | fee sink |
 | [FeeMath.md](FeeMath.md) | `FeeMath` | `contracts/forecast/libraries/FeeMath.sol` | library |
 | [MarketMath.md](MarketMath.md) | `MarketMath` | `contracts/forecast/libraries/MarketMath.sol` | library |
-| [ArcadeVault.md](ArcadeVault.md) | `ArcadeVault` | `contracts/arcade/ArcadeVault.sol` | native-coin stakes for Arcade's paid tables |
-| [ArcadeDiamonds.md](ArcadeDiamonds.md) | `ArcadeDiamonds` | `contracts/baziche/ArcadeDiamonds.sol` | ERC20 token: Diamonds, Arcade's in-game currency |
+| [ArcadeVault.md](ArcadeVault.md) | `ArcadeVault` | `contracts/baziche/ArcadeVault.sol` | Diamond stakes for Arcade's paid tables |
+| [ArcadeShop.md](ArcadeShop.md) | `ArcadeShop` | `contracts/baziche/ArcadeShop.sol` | Diamond sales of Arcade's looks |
+| [ArcadeTips.md](ArcadeTips.md) | `ArcadeTips` | `contracts/baziche/ArcadeTips.sol` | Diamond gifts to a game's players |
+| [ArcadeMarkets.md](ArcadeMarkets.md) | `ArcadeMarkets` | `contracts/baziche/ArcadeMarkets.sol` | pari-mutuel markets in Diamonds |
+| [ArcadeDiamonds.md](ArcadeDiamonds.md) | `ArcadeDiamonds` | `contracts/baziche/ArcadeDiamonds.sol` | ERC20 token: Diamonds, Arcade's in-game currency, spent by signed payments (EIP-3009) |
 | [MockToken.md](MockToken.md) | `MockToken` | `contracts/mocks/MockToken.sol` | dev/test token |
 | [TestAndVendoredContracts.md](TestAndVendoredContracts.md) | mocks + Uniswap V3 tree | various | test-only / vendored |
 
@@ -176,6 +179,12 @@ addresses below are current: some older ones now hold a different contract.
 | ArcadeDiamonds | Nurachain 1020 | `0x090E34A8974493f867C50CFBC1f1f338F67A17eC` |
 | PredictionFactory, PredictionMarket, PredictionPool, PredictionTreasury | Nurachain 1020 | not deployed since the relaunch |
 | Multicall3 | Nurachain 1020 | not deployed since the relaunch |
+
+The five Arcade contracts at these addresses are the version before the move to Diamonds: the vault,
+the shop, the gifts and the markets there take native NURA, and that `ArcadeDiamonds` has no signed
+payments, so it cannot serve the ones described here. All five have to be deployed again,
+`bazichediamonds` first, under a `--deployment-id` of their own: under an old one Ignition finds them
+already deployed.
 
 ## Cross-Cutting Security Posture
 

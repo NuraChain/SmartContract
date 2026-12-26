@@ -94,12 +94,16 @@ of which deploys one contract of `contracts/baziche`. You deploy one group at a 
 npx hardhat deploy --sc token    --network nurachain   # only contracts/token (bridge tokens and WNURA)
 npx hardhat deploy --sc univ3    --network nurachain   # only contracts/univ3
 npx hardhat deploy --sc forecast --network nurachain   # only contracts/forecast
+npx hardhat deploy --sc bazichediamonds --network nurachain   # only contracts/baziche/ArcadeDiamonds.sol
 npx hardhat deploy --sc baziche  --network nurachain   # only contracts/baziche/ArcadeVault.sol
 npx hardhat deploy --sc bazicheshop --network nurachain   # only contracts/baziche/ArcadeShop.sol
 npx hardhat deploy --sc bazichetips --network nurachain   # only contracts/baziche/ArcadeTips.sol
 npx hardhat deploy --sc bazichemarkets --network nurachain   # only contracts/baziche/ArcadeMarkets.sol
-npx hardhat deploy --sc bazichediamonds --network nurachain   # only contracts/baziche/ArcadeDiamonds.sol
 ```
+
+`bazichediamonds` is deployed before the other four `baziche*` groups: each of them is given its
+address as the `diamonds` parameter, which has no default and cannot be changed afterwards (see
+[Deploy parameters](#deploy-parameters)).
 
 `--sc token` deploys WNURA with the bridge tokens, and `univ3` needs its address: pass
 `{ "univ3": { "wnura": "0x..." } }` in `--parameters`. The live WNURA is
@@ -113,11 +117,11 @@ Or through npm:
 npm run deploy:nurachain:token
 npm run deploy:nurachain:univ3
 npm run deploy:nurachain:forecast
-npm run deploy:nurachain:baziche
-npm run deploy:nurachain:bazicheshop
-npm run deploy:nurachain:bazichetips
-npm run deploy:nurachain:bazichemarkets
 npm run deploy:nurachain:bazichediamonds
+npm run deploy:nurachain:baziche -- --parameters ./ignition/params.json
+npm run deploy:nurachain:bazicheshop -- --parameters ./ignition/params.json
+npm run deploy:nurachain:bazichetips -- --parameters ./ignition/params.json
+npm run deploy:nurachain:bazichemarkets -- --parameters ./ignition/params.json
 
 # equivalent, passing the flag through npm — note the extra --
 npm run deploy:nurachain -- --sc token
@@ -150,10 +154,14 @@ parameter a module takes, create `ignition/params.json` (gitignored) keyed by mo
 {
   "token":   { "admin": "0xYourMultisig" },
   "baziche": {
+    "diamonds": "0xArcadeDiamonds",
     "admin":    "0xYourMultisig",
     "referee":  "0xTheArcadeServersKey",
     "maxStake": "1000000000000000000000n"
-  }
+  },
+  "bazicheshop":    { "diamonds": "0xArcadeDiamonds", "seller": "0xTheArcadeServersKey" },
+  "bazichetips":    { "diamonds": "0xArcadeDiamonds" },
+  "bazichemarkets": { "diamonds": "0xArcadeDiamonds", "operator": "0xTheArcadeServersKey" }
 }
 ```
 
@@ -163,7 +171,10 @@ then pass it:
 npx hardhat deploy --sc token --network nurachain --parameters ./ignition/params.json
 ```
 
-Amounts in this file are in **wei**, in Ignition's `"<digits>n"` spelling for bigints. Each
+`diamonds` is what `bazichediamonds` deployed to on the same chain. The four groups that take it
+deploy nothing without it.
+
+Amounts in this file are in **wei** (a Diamond has 18 decimals too), in Ignition's `"<digits>n"` spelling for bigints. Each
 module's parameters are described at the top of its file in `ignition/modules/`.
 
 ## Deploying to Nurachain
@@ -190,11 +201,11 @@ npm run preflight:nurachain
 npm run deploy:nurachain:token
 npm run deploy:nurachain:univ3
 npm run deploy:nurachain:forecast
-npm run deploy:nurachain:baziche
-npm run deploy:nurachain:bazicheshop
-npm run deploy:nurachain:bazichetips
-npm run deploy:nurachain:bazichemarkets
-npm run deploy:nurachain:bazichediamonds
+npm run deploy:nurachain:bazichediamonds   # first: the next four take its address as `diamonds`
+npm run deploy:nurachain:baziche -- --parameters ./ignition/params.json
+npm run deploy:nurachain:bazicheshop -- --parameters ./ignition/params.json
+npm run deploy:nurachain:bazichetips -- --parameters ./ignition/params.json
+npm run deploy:nurachain:bazichemarkets -- --parameters ./ignition/params.json
 ```
 
 Run the preflight first. It estimates deployment gas against the actual node, which
@@ -209,7 +220,7 @@ to lock and pay, and whether the node takes an `open` and a `settle` at two, thr
 six and nine seats. Those are the largest requests the referee sends, a nine-seat `open`
 being about 3 KB of calldata, and Nurachain's rpc once dropped request bodies over about
 1.2 KB. A size the node refuses stops the preflight, because the referee could not lock or
-pay a game that large there.
+pay a game that large there. It asks the same of the shop's `buy`, which the server sends too.
 
 **If preflight fails on opcodes**, the fix is to drop to an older OpenZeppelin that
 does not use `mcopy` (5.1.x) and set `evmVersion: "paris"` in `hardhat.config.ts`.
@@ -352,20 +363,17 @@ a side effect of a deploy script.
 
 ## The arcade vault
 
-`contracts/baziche/ArcadeVault.sol` holds the native NURA that Arcade's players stake on paid
-tables. A player deposits once and withdraws what is free whenever they like; playing costs
-them no transaction. For each paid game they sign an EIP-712 `Stake`, and the Arcade server,
-holding `REFEREE_ROLE`, opens the game with every player's signature and pays it when the game
-ends: the pot less the fee to the winners, evenly, with whatever the split leaves joining the
-fee.
+`contracts/baziche/ArcadeVault.sol` holds the Diamonds that Arcade's players stake on paid tables,
+for as long as a game lasts. Playing costs a player no transaction and no NURA. For each paid game
+they sign a payment of Diamonds to the vault, whose nonce is the hash of the `Stake` it is for, and
+the Arcade server, holding `REFEREE_ROLE`, opens the game with every player's signature: that takes
+each stake from its player's own wallet. When the game ends the server pays it: the pot less the
+fee into the winners' wallets, evenly, with whatever the split leaves joining the fee. Nobody keeps
+a balance in the vault.
 
 ```solidity
-// a player
-vault.deposit{value: 100 ether}();
-vault.withdraw(40 ether);
-
-// the Arcade server, with every player's signed Stake
-vault.open(id, "ludo", 10 ether, 500, seats);       // locks 10 NURA of each, all or nothing
+// the Arcade server, with every player's signed payment
+vault.open(id, "ludo", 10 ether, 500, seats);       // takes 10 Diamonds of each, all or nothing
 vault.settle(id, 0b0101, secrets);                   // seats 0 and 2 split the pot, less 5%
 vault.refund(id);                                    // or every stake back, no fee
 
@@ -375,131 +383,134 @@ vault.reclaim(id);
 
 | Function | Who | What |
 | --- | --- | --- |
-| `deposit()` / plain transfer | anybody | credits the sender's free balance |
-| `deposit(referrer)` | anybody | the same, and names who brought the sender in, once and for good |
-| `withdraw(amount)` | the balance's owner | pays them from what is free; never paused |
-| `cancel(nonce)` | a player | spends a stake they signed, before it is used |
-| `open(id, game, amount, feeBps, seats)` | `REFEREE_ROLE` | locks one game: every signature valid, unexpired and unused, every balance enough, the fee the game's `feeOf` |
-| `settle(id, winners, secrets)` | `REFEREE_ROLE` | pays one game; every secret must open the commit its player signed; each referred seat's referrer gets a cut of the fee |
+| `open(id, game, amount, feeBps, seats)` | `REFEREE_ROLE` | takes one game's stakes: every signature valid, unexpired and unused, every wallet holding enough, the fee the game's `feeOf` |
+| `settle(id, winners, secrets)` | `REFEREE_ROLE` | pays one game into its winners' wallets; every secret must open the commit its player signed |
 | `refund(id)` | `REFEREE_ROLE` | every stake back, no fee |
 | `reclaim(id)` | anybody | every stake back, from `reclaimAfter` after the game opened |
-| `setReferralShare` | `DEFAULT_ADMIN_ROLE` | the part of each seat's fee its player's referrer gets (1% to 75% of it), for games not yet opened |
 | `setFee` / `setGameFee` / `setMaxStake` / `withdrawFees` | `DEFAULT_ADMIN_ROLE` | the fee (1% to 15%, shared or per game) and the ceiling for games not yet opened; the fees taken |
 | `setReferee(next)` | `DEFAULT_ADMIN_ROLE` | moves `REFEREE_ROLE` from the current referee to `next` in one call |
 | `beginDefaultAdminTransfer(next)` / `acceptDefaultAdminTransfer()` | the owner, then `next` | hands the vault and its pauser role to a new owner; `cancelDefaultAdminTransfer()` takes the naming back |
-| `pause()` / `unpause()` | `PAUSER_ROLE` | stops deposits and new games, nothing else |
+| `pause()` / `unpause()` | `PAUSER_ROLE` | stops new games, nothing else |
 
 The referee is trusted to say who won, because the games are played on Arcade's server, and
-the contract bounds the rest: it can lock only stakes their players signed, each once and
+the contract bounds the rest: it can take only stakes their players signed, each once and
 before its deadline (never more than a day out), at the amount and fee they signed, and pay a
 pot only to that game's players, with the secrets that open their commits. It cannot touch a
-free balance or stop a withdrawal, and if it never pays a game anybody can reclaim it. The
-commits are what make a paid game's dice and cards checkable afterwards: the secrets `settle`
+wallet beyond the stake its owner signed, and if it never pays a game anybody can reclaim it. A
+player takes back a stake they signed, before it is used, with the token's `cancelAuthorization`.
+The commits are what make a paid game's dice and cards checkable afterwards: the secrets `settle`
 reveals, with the players' signatures from `open`, give the seed the game was drawn from.
 
 It is not upgradeable. Deploy with `npm run deploy:nurachain:baziche` and the `baziche`
-parameters (`referee`, `fee`, `maxStake`, `reclaimAfter`; see `ignition/modules/baziche.ts`).
+parameters (`diamonds`, `referee`, `fee`, `maxStake`, `reclaimAfter`; see
+`ignition/modules/baziche.ts`), after `bazichediamonds`.
 The per-function reference, roles, flows and security analysis are in
 [`docs/contracts/ArcadeVault.md`](docs/contracts/ArcadeVault.md).
 
 ## The arcade shop
 
 `contracts/baziche/ArcadeShop.sol` sells Arcade's looks (dice, pawns, card backs, avatar
-decorations and the rest) for native NURA. The Arcade server prices every sale: it signs an
+decorations and the rest) for Diamonds. The Arcade server prices every sale: it signs an
 EIP-712 `Quote` for one order, one buyer and one price, good for a short while, with the key
-that holds `SELLER_ROLE`. The buyer pays that quote from their own wallet, and the server reads
-the sale back with `saleOf(order)` before it hands the look over, so it never holds NURA and a
-closed tab loses nothing.
+that holds `SELLER_ROLE`. The buyer signs a payment of exactly that price whose nonce is the
+quote's hash, and anybody may send the two together: the server does, and pays the network's fee.
+It then reads the sale back with `saleOf(order)` before it hands the look over, so it never holds
+the buyer's Diamonds and a closed tab loses nothing.
 
 ```solidity
-// the buyer, with the quote and signature the server answered
-shop.buy{value: 12 ether}(quote, signature);   // exactly the quote's price, before its deadline
+// the Arcade server, with its own signature over the quote and the buyer's over the payment
+shop.buy(quote, signature, payment);     // exactly the quote's price, before its deadline
 
 // whoever brought the buyer in
-shop.claim();                                    // their share of every sale they were named on
+shop.claim();                            // their share of every sale they were named on
 
 // the owner
-shop.withdraw(treasury, amount);                 // revenue only, never an inviter's credit
-shop.refund(order);                              // the whole price back to the buyer
+shop.withdraw(treasury, amount);         // revenue only, never an inviter's credit
+shop.refund(order);                      // the whole price back to the buyer
 ```
 
 | Function | Who | What |
 | --- | --- | --- |
-| `buy(quote, signature)` | the quote's buyer | pays one order at exactly its price, once, before its deadline (never more than a day out), signed by a holder of `SELLER_ROLE`; credits the inviter `referralBps` of it and the owner the rest |
+| `buy(quote, signature, payment)` | anybody, for the quote's buyer | pays one order at exactly its price out of the buyer's wallet, once, before its deadline (never more than a day out), the quote signed by a holder of `SELLER_ROLE` and the payment by the buyer; credits the inviter `referralBps` of it and the owner the rest |
 | `claim()` | an inviter | sends them their credit; never paused |
 | `refund(order)` | `DEFAULT_ADMIN_ROLE` | the whole price back to the buyer, the inviter's cut taken back while unclaimed |
-| `withdraw(to, amount)` / `fund()` | `DEFAULT_ADMIN_ROLE` | revenue out to the owner's choice; revenue topped up for a refund |
+| `withdraw(to, amount)` / `fund(amount)` | `DEFAULT_ADMIN_ROLE` | revenue out to the owner's choice; revenue topped up for a refund, with Diamonds the owner approved first |
 | `setSeller(next)` | `DEFAULT_ADMIN_ROLE` | moves `SELLER_ROLE` to `next` in one call; the old key's quotes stop at once |
 | `setReferralBps(bps)` | `DEFAULT_ADMIN_ROLE` | the inviters' share of a sale, 0 to 30%, for sales from then on |
 | `beginDefaultAdminTransfer(next)` / `acceptDefaultAdminTransfer()` | the owner, then `next` | hands the shop and its pauser role to a new owner |
 | `pause()` / `unpause()` | `PAUSER_ROLE` | stops new sales, nothing else |
 
-A wrong payment never leaves the buyer's wallet: another buyer, another price, an expired quote,
-an order already sold and a quote the seller did not sign are each refused by name. The seller's
-key can sign quotes and nothing else, so a leaked key gives looks away and never moves coin.
+A wrong payment never leaves the buyer's wallet: a payment somebody else signed, one of another
+price or for another order, an expired quote, an order already sold and a quote the seller did not
+sign are each refused by name. The seller's key can sign quotes and nothing else, so a leaked key
+gives looks away and never moves a Diamond.
 
 It is not upgradeable. Deploy with `npm run deploy:nurachain:bazicheshop` and the
-`bazicheshop` parameters (`seller`, `admin`, `referralBps`; see
-`ignition/modules/bazicheshop.ts`): a group of its own, so the vault a chain
+`bazicheshop` parameters (`diamonds`, `seller`, `admin`, `referralBps`; see
+`ignition/modules/bazicheshop.ts`), after `bazichediamonds`: a group of its own, so the vault a chain
 already holds is not deployed again. The per-function reference, roles, flows and
 security analysis are in [`docs/contracts/ArcadeShop.md`](docs/contracts/ArcadeShop.md).
 
 ## The arcade gifts
 
-`contracts/baziche/ArcadeTips.sol` passes native NURA from somebody watching a game on Arcade to a
-player of it. The Arcade server decides whether a gift may be made, writes it with an id of its own
-and hands the giver's wallet the call; the contract sends the whole value to the player in that
-call and records it under the giver and the id, which is how the server confirms it
-(`tipOf(giver, id)`), never by a hash the page reports. It keeps nothing and takes no fee.
+`contracts/baziche/ArcadeTips.sol` passes Diamonds from somebody watching a game on Arcade to a
+player of it. The Arcade server decides whether a gift may be made and writes it with an id of its
+own; the giver signs a payment whose nonce is made of that id and the player, and the server sends
+it. The contract passes the whole amount to the player in that call and records it under the giver
+and the id, which is how the server confirms it (`tipOf(giver, id)`), never by a transaction's
+hash. It keeps nothing and takes no fee.
 
 ```solidity
-// the giver, with the id the server answered
-tips.tip{value: 5 ether}(id, player, deadline);   // all of it to the player, now, before the deadline
+// the Arcade server, with the payment the giver signed under nonceOf(id, player)
+tips.tip(giver, id, player, 5 ether, deadline, signature);   // all of it to the player, now, before the deadline
 ```
 
 | Function | Who | What |
 | --- | --- | --- |
-| `tip(id, to, deadline)` | anybody | sends everything the call carries to `to`, recorded under the caller and `id`; refuses nobody, oneself, nothing, a call past its deadline and an id the caller already used |
+| `tip(from, id, to, amount, deadline, signature)` | anybody, for the giver who signed | sends `amount` of `from`'s Diamonds to `to`, recorded under `from` and `id`; refuses nobody, oneself, nothing, a call from its deadline on, an id the giver already used and a gift the giver did not sign |
 | `tipOf(from, id)` | anybody | one gift: to whom, how much, when |
+| `nonceOf(id, to)` | anybody | the nonce the giver signs that gift's payment with |
 | `pause()` / `unpause()` | `PAUSER_ROLE` | stops new gifts, nothing else |
 
 Keyed by the giver as well as the id, so nobody can spend a giver's id first. It is not
 upgradeable. Deploy with `npm run deploy:nurachain:bazichetips` and the `bazichetips` parameters
-(`admin`; see `ignition/modules/bazichetips.ts`): a group of its own. The reference, roles, flows
-and security analysis are in [`docs/contracts/ArcadeTips.md`](docs/contracts/ArcadeTips.md).
+(`diamonds`, `admin`; see `ignition/modules/bazichetips.ts`), after `bazichediamonds`: a group of its
+own. The reference, roles, flows and security analysis are in
+[`docs/contracts/ArcadeTips.md`](docs/contracts/ArcadeTips.md).
 
 ## The arcade markets
 
-`contracts/baziche/ArcadeMarkets.sol` holds pari-mutuel markets on Arcade's games in native NURA:
+`contracts/baziche/ArcadeMarkets.sol` holds pari-mutuel markets on Arcade's games in Diamonds:
 many people back the outcomes of one game, each with a stake of their own, and when it is over
 whoever backed the outcome that happened shares everything staked, by their stakes, less the fee
 the market names (at most 5%, nothing unless the owner sets one). Nobody is matched with anybody
 and nobody offers odds. The Arcade server decides who may bet: every position comes with a ticket
 its key signed for one bettor, one market, one outcome and one exact amount, and names its
-market's terms by their hash. The server settles a market from the game's result as it recorded
+market's terms by their hash. The bettor signs a payment of that amount whose nonce is the
+ticket's hash, and the server sends the two together. The server settles a market from the game's result as it recorded
 it, after the market closes; the contract cannot see a game and trusts its operator for that, and
 a market nobody settles can be expired by anybody a week after its close, which refunds it.
 
 ```solidity
-// a bettor, with the terms and the ticket the server answered
-markets.place{value: ticket.amount}(terms, ticket, signature);
+// the Arcade server, with its own signature over the ticket and the bettor's over the payment
+markets.place(terms, ticket, signature, payment);
 
 // the server's key, once the game is over and the market closed
 markets.settle(market, outcome);   // or cancel(market) for a game with no result
 
-// each bettor, for their own positions, whenever they like
+// anybody, for one bettor's positions, whenever they like: it pays that bettor
 markets.claim(tickets);            // a winner's share, or a stake back
 ```
 
 | Function | Who | What |
 | --- | --- | --- |
-| `place(terms, ticket, signature)` | the ticket's bettor | stakes exactly the ticket's amount on its outcome, once, before its deadline (never more than an hour out) and the market's close, within the position's, the bettor's and the pool's limits; the first ticket opens the market |
+| `place(terms, ticket, signature, payment)` | anybody, for the ticket's bettor | stakes exactly the ticket's amount on its outcome, out of the bettor's wallet and on their signature, once, before its deadline (never more than an hour out) and the market's close, within the position's, the bettor's and the pool's limits; the first ticket opens the market |
 | `settle(market, outcome)` | `OPERATOR_ROLE` | after the close: the backers of `outcome` share the pool less the fee; every stake back, no fee, when nobody backed it or too few people or outcomes were backed |
 | `cancel(market)` | `OPERATOR_ROLE` | every stake back, for a game with no result |
 | `expire(market)` | anybody | a week after the close of a market nobody resolved: every stake back |
-| `claim(tickets)` | each position's bettor | pays the caller's positions, one or many: `left * stake / backingLeft`, the last winner the exact remainder, once the market's dispute window has passed; a refund at once; never paused |
+| `claim(tickets)` | anybody, for one bettor | pays the positions' own bettor, whoever sends it, for one or many: `left * stake / backingLeft`, the last winner the exact remainder, once the market's dispute window has passed; a refund at once; never paused |
 | `overturn(market)` | `DEFAULT_ADMIN_ROLE` | in a settled market's dispute window: undoes the settlement, every stake and the fee back |
-| `withdrawFees(to, amount)` / `fund()` | `DEFAULT_ADMIN_ROLE` | fees out to the owner's choice, never a stake, a share or a refund; fees topped up so a settlement can be overturned after its fee went |
+| `withdrawFees(to, amount)` / `fund(amount)` | `DEFAULT_ADMIN_ROLE` | fees out to the owner's choice, never a stake, a share or a refund; fees topped up, with Diamonds the owner approved first, so a settlement can be overturned after its fee went |
 | `setDisputeWindow(seconds)` | `DEFAULT_ADMIN_ROLE` | how long winners of markets settled from then on wait to claim, at most a day |
 | `setOperator(next)` | `DEFAULT_ADMIN_ROLE` | moves `OPERATOR_ROLE` to `next` in one call; the old key's tickets stop at once |
 | `beginDefaultAdminTransfer(next)` / `acceptDefaultAdminTransfer()` | the owner, then `next` | hands the contract and its pauser role to a new owner |
@@ -510,23 +521,31 @@ and it can never send a stake anywhere but to its own market's bettors. A wrong 
 the dispute window is for: winners claim only once it has passed, and in it the owner can overturn
 the settlement, which refunds everyone. A share nobody claims is never swept. It is not
 upgradeable. Deploy with `npm run deploy:nurachain:bazichemarkets` and the `bazichemarkets`
-parameters (`admin`, `operator`, `disputeWindow`; see `ignition/modules/bazichemarkets.ts`): a
-group of its own. The reference, roles, flows and security analysis are in
+parameters (`diamonds`, `admin`, `operator`, `disputeWindow`; see
+`ignition/modules/bazichemarkets.ts`), after `bazichediamonds`: a group of its own. The reference, roles, flows and security analysis are in
 [`docs/contracts/ArcadeMarkets.md`](docs/contracts/ArcadeMarkets.md).
 
 ## The arcade diamonds
 
-`contracts/baziche/ArcadeDiamonds.sol` is **Baziche Diamonds** (`BD`), Arcade's in-game currency, as a
-plain ERC-20 with 18 decimals. Nothing is minted at deployment. The owner mints and burns, and
+`contracts/baziche/ArcadeDiamonds.sol` is **Baziche Diamonds** (`BD`), Arcade's in-game currency, as an
+ERC-20 with 18 decimals. Nothing is minted at deployment. The owner mints and burns, and
 nobody else does: no minter role, no cap, no pause. Players buy Diamonds in packs on Arcade's shop
 page (Shaparak or NOWPayments). Once a payment clears, the Arcade server sends the pack, bonus
 included, from its **treasury** wallet with a plain `transfer`. The owner keeps that wallet stocked.
+
+A player spends Diamonds without holding any NURA. They sign a payment (EIP-3009,
+`ReceiveWithAuthorization`) that names the contract it goes to, the exact amount and a deadline, and
+the Arcade server sends it to that contract. Only the contract named can use it, once. The vault, the
+shop, the gifts and the markets each make its nonce from everything else the payment is for, so one
+signature binds the whole of it.
 
 ```solidity
 // the owner, now and then
 diamonds.mint(treasury, amount);    // stock for the shop
 // the Arcade server's treasury wallet, once per paid order
 diamonds.transfer(player, pack);    // 200 Diamonds + 10 free = 210n * 10n ** 18n
+// the vault, the shop, the gifts or the markets, with what a player signed to them
+diamonds.receiveWithAuthorization(player, address(this), amount, 0, deadline, nonce, signature);
 ```
 
 | Function | Who | What |
@@ -537,6 +556,9 @@ diamonds.transfer(player, pack);    // 200 Diamonds + 10 free = 210n * 10n ** 18
 | `transferOwnership(next)` / `acceptOwnership()` | the owner, then `next` | hands the token on in two steps |
 | `renounceOwnership()` | nobody | always reverts (`RenounceDisabled`): an ownerless token could never mint again |
 | `transfer` / `approve` / `transferFrom` | any holder | standard ERC-20 |
+| `receiveWithAuthorization(from, to, value, validAfter, validBefore, nonce, signature)` | `to`, on `from`'s signature | takes a payment its payer signed, once, after `validAfter` and before `validBefore`; a contract wallet signs through ERC-1271 |
+| `cancelAuthorization(authorizer, nonce, signature)` | anybody, on the payer's signature | makes a signed payment unusable before it is used |
+| `authorizationState(authorizer, nonce)` | anybody | whether a payment was used or cancelled |
 
 **Keep the owner and the treasury apart.** The treasury key sits in the server's env, because the
 server signs a `transfer` for every order. If it leaks, the thief gets what the treasury holds and
@@ -544,7 +566,7 @@ nothing more, so keep it stocked for days of sales, not years. The owner key can
 limit and burn any holder's balance, so it never goes on the server: use a hardware wallet or a
 multisig, and mint from there when the treasury runs low. It is not upgradeable. Deploy with `npm run deploy:nurachain:bazichediamonds`
 and the `bazichediamonds` parameter (`owner`; see `ignition/modules/bazichediamonds.ts`): a group
-of its own. The reference and the server's side of the flow are in
+of its own, and the first of the five, because the other four are given its address as `diamonds`. The reference and the server's side of the flow are in
 [`docs/contracts/ArcadeDiamonds.md`](docs/contracts/ArcadeDiamonds.md).
 
 ## Tests
@@ -662,6 +684,9 @@ router computes moves with it.
 - **V3 TWAPs are not safe to price against yet.** The oracle is only as expensive to
   manipulate as the liquidity behind it, and this chain's pools are shallow.
   See the oracle note under [The V3 swap](#the-oracle-needs-a-bigger-buffer-here-than-on-ethereum).
+- **The arcade contracts hold Diamonds, and the Diamonds' owner can burn any balance.** That
+  includes the vault's, the shop's and the markets': each would then owe more than it holds, which
+  its `solvent()` reports. The token's owner belongs behind a multisig for that reason too.
 - **The arcade vault's referee says who won.** Its key lives on the Arcade server. The
   contract keeps it to stakes players signed and to the players of each game, but whoever
   holds it can pay a locked pot to the wrong player among those seated. Revoking
@@ -691,14 +716,22 @@ contracts/univ3/
 contracts/mocks/
   MockToken.sol              dev-chain stand-in asset with optional faucet, tests only
 contracts/baziche/
-  ArcadeVault.sol            native-coin stakes for Arcade's paid tables: signed stakes, referee-paid pots, reclaim
-  ArcadeShop.sol             native-coin sales of Arcade's looks: server-signed quotes, inviters' shares, refunds
-  mocks/VaultMocks.sol       re-entrant and refusing receivers, an ERC-1271 wallet, tests only
-  mocks/ShopMocks.sol        a contract wallet that buys, invites, and refuses or re-enters a payment, tests only
+  IDiamonds.sol              what the four contracts below ask of ArcadeDiamonds
+  ArcadeDiamonds.sol         Diamonds, an ERC-20: owner-only mint and burn, payments signed by their payer (EIP-3009)
+  ArcadeVault.sol            Diamond stakes for Arcade's paid tables: signed stakes, referee-paid pots, reclaim
+  ArcadeShop.sol             Diamond sales of Arcade's looks: server-signed quotes, inviters' shares, refunds
+  ArcadeTips.sol             Diamond gifts to players: signed by the giver, passed on whole in one call
+  ArcadeMarkets.sol          pari-mutuel markets in Diamonds: server-signed tickets, disputes, refunds
+  mocks/ContractWallet.sol   an ERC-1271 wallet, tests only
+  test/Payments.sol          signs a payment of Diamonds, for the Solidity suites beside it
   test/VaultFuzz.t.sol       properties over stakes, fees, seat counts and winners
   test/VaultInvariant.t.sol  the vault holds every wei it owes under random sequences
   test/ShopFuzz.t.sol        properties over prices, shares, refunds and forged quotes
   test/ShopInvariant.t.sol   the shop holds every wei it owes under random sequences
+  test/TipsFuzz.t.sol        properties over amounts, ids, players and what a payment is good for
+  test/TipsInvariant.t.sol   the gifts' contract keeps nothing under random sequences
+  test/MarketsFuzz.t.sol     properties over stakes, fees, refunds and forged tickets and payments
+  test/MarketsInvariant.t.sol  the markets hold every wei they owe under random sequences
 ignition/modules/
   token.ts                   deploys contracts/token   (--sc token): the bridge tokens and WNURA
   univ3.ts                   deploys contracts/univ3   (--sc univ3)
@@ -713,10 +746,12 @@ scripts/
   write-init-code-hash.ts    regenerates the V3 pool init code hash
 test/
   BridgeToken.test.ts        49 tests: roles, mint, burn, pause, permit security, rescue
-  ArcadeVault.test.ts        39 tests: stakes, signatures, payouts, refunds, reclaims, roles, gas
-  ArcadeShop.test.ts         38 tests: quotes, signatures, inviters, claims, refunds, roles, reentrancy, gas
-  ArcadeMarkets.test.ts      49 tests: tickets, terms, limits, settling, refunds, disputes, claims, roles, reentrancy, gas
-  ArcadeDiamonds.test.ts     19 tests: zero supply, mint, the shop's transfer, burn, adminBurn, ownership
+  diamonds.ts                signs and cancels payments of Diamonds, for the Arcade suites
+  ArcadeVault.test.ts        42 tests: signed stakes, payouts, refunds, reclaims, roles, gas
+  ArcadeShop.test.ts         39 tests: quotes, payments, inviters, claims, refunds, roles, gas
+  ArcadeTips.test.ts         20 tests: gifts, their signatures, refusals, pausing, gas
+  ArcadeMarkets.test.ts      53 tests: tickets, payments, terms, limits, settling, refunds, disputes, claims, roles, gas
+  ArcadeDiamonds.test.ts     36 tests: zero supply, mint, the shop's transfer, burn, adminBurn, signed payments, ownership
   univ3/Build.test.ts        EIP-170 sizes and the pool init code hash
   univ3/Factory.test.ts      18 tests: fee tiers, createPool, ownership
   univ3/Pool.test.ts         26 tests: initialize, mint, burn, swap, flash, fees

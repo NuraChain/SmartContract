@@ -8,17 +8,18 @@
 | Solidity file | `contracts/baziche/ArcadeTips.sol` |
 | Solidity version | `^0.8.28` (solc 0.8.28, cancun) |
 | Contract type | Concrete, standalone (constructor-deployed) |
-| Purpose | Passes **native NURA** from somebody watching a game on Arcade to a player of it, in the call that sends it, and records the gift under its giver and the id the Arcade server gave it |
+| Purpose | Passes **Diamonds** (`ArcadeDiamonds`) from somebody watching a game on Arcade to a player of it, in one call, and records the gift under its giver and the id the Arcade server gave it |
 | Upgradeable / Proxy | No / No |
 | License | MIT |
 
-A watcher gives NURA to a player of the game they watch. The Arcade server decides whether that
-gift may be made (who gives, to whom, how much), writes the donation with an id of its own and
-hands the browser an unsent call, `tip(id, player, deadline)` with the amount as its value, which the
-giver's wallet sends. The contract forwards the whole value to the player at once and records
-`{ to, amount, givenAt }` under `(giver, id)`. The server confirms the gift by asking `tipOf(giver,
-id)`, never by a hash the page reports, so a transaction the wallet sped up or re-priced is found
-all the same. Nothing stays in the contract and no fee is taken.
+A watcher gives Diamonds to a player of the game they watch. The Arcade server decides whether that
+gift may be made (who gives, to whom, how much), writes the donation with an id of its own and asks
+the giver's wallet to sign a payment of the amount to this contract, whose nonce is `nonceOf(id,
+player)`. The server then sends it with `tip` and pays the network's fee; the giver needs no NURA.
+The contract passes the whole amount to the player in that call and records `{ to, amount, givenAt }`
+under `(giver, id)`. The server confirms the gift by asking `tipOf(giver, id)`, never by a
+transaction's hash, so a transaction sent again is found all the same. Nothing stays in the contract
+and no fee is taken.
 
 ## Inheritance
 
@@ -32,13 +33,14 @@ ArcadeTips
 
 | Name | Type | What it holds |
 | --- | --- | --- |
+| `diamonds` | `IDiamonds` (immutable) | the Diamonds gifts are made in: `ArcadeDiamonds` |
 | `_tips` | `mapping(address => mapping(bytes32 => Tip))` | every gift, by its giver and its id |
 
 ## Structs
 
 | Name | Fields |
 | --- | --- |
-| `Tip` | `to` (the player), `givenAt` (the block's time), `amount` (wei) |
+| `Tip` | `to` (the player), `givenAt` (the block's time), `amount` (in the smallest unit of a Diamond) |
 
 ## Constants
 
@@ -50,18 +52,21 @@ ArcadeTips
 
 | Event | When |
 | --- | --- |
-| `Tipped(from, id, to, amount)` | a gift is recorded, just before its coin leaves |
+| `Tipped(from, id, to, amount)` | a gift is recorded, just before its Diamonds move |
 | the AccessControl and Pausable events | roles granted, revoked and handed on; pause and unpause |
 
 ## Errors
 
 | Error | When |
 | --- | --- |
-| `ZeroAddress()` | a gift to the zero address |
+| `ZeroAddress()` | a gift to the zero address; no Diamonds at deployment |
 | `SelfTip()` | a gift to oneself |
 | `ZeroAmount()` | a gift of nothing |
 | `TipUsed(from, id)` | the giver has used that id before |
-| `TipExpired(from, id, deadline)` | a call after the deadline it carries |
+| `TipExpired(from, id, deadline)` | a call from the deadline it carries on |
+| the token's `InvalidAuthorization(from)` | the giver did not sign exactly this gift |
+| the token's `AuthorizationUsedOrCanceled(from, nonce)` | the giver cancelled the payment |
+| the token's `ERC20InsufficientBalance(from, balance, needed)` | the giver's wallet does not hold the amount |
 | `EnforcedPause()` | a gift while paused |
 | `AccessControlUnauthorizedAccount(account, role)` | a pause or unpause by anybody but a pauser |
 
@@ -69,11 +74,24 @@ ArcadeTips
 
 ### tip
 
-`tip(bytes32 id, address to, uint64 deadline) payable`: refuses the zero address, oneself, nothing
-sent, a call past its deadline and an id the caller already used, then records the gift and sends `msg.value` to `to` with
-`Address.sendValue`. A receiver that refuses the coin reverts the whole gift, so nothing is
-recorded and nothing moved. A receiver that calls back in finds the gift already recorded; it can
-give onward with its own coin, under its own address, and nothing else.
+`tip(address from, bytes32 id, address to, uint256 amount, uint64 deadline, bytes signature)`:
+refuses the zero address, oneself, nothing, a call from its deadline on and an id the giver already
+used, then records the gift, takes `amount` from `from` with the token's `receiveWithAuthorization`
+and passes it to `to`. Anybody may send it: `signature` is the giver's, over the payment
+
+```text
+ReceiveWithAuthorization(from, to: this contract, value: amount, validAfter: 0,
+                         validBefore: deadline, nonce: nonceOf(id, to))
+```
+
+under the token's own EIP-712 domain, so whoever sends it can change neither the player, the amount,
+the id nor the deadline. A contract wallet signs through ERC-1271. A payment the token refuses
+reverts the whole gift, so nothing is recorded and nothing moved.
+
+### nonceOf
+
+`nonceOf(bytes32 id, address to) pure returns (bytes32)`: `keccak256(abi.encode(id, to))`, the nonce
+a giver signs their payment with.
 
 ### tipOf
 
@@ -91,35 +109,40 @@ a receiver of the zero address means that giver never used that id.
 | `DEFAULT_ADMIN_ROLE` | the owner, handed on in two steps (`beginDefaultAdminTransfer`, `acceptDefaultAdminTransfer`) | grant and revoke roles |
 | `PAUSER_ROLE` | the owner, moved with the contract when it is handed on | pause and unpause |
 
-Nobody may move a gift: there is no coin to move.
+Nobody may move a gift: there is nothing here to move.
 
 ## Token / Financial Flow
 
 ```text
-giver's wallet --tip(id, player), value--> ArcadeTips --sendValue(value)--> player
-                                              └── records (giver, id) -> { player, value, time }
+giver's wallet --receiveWithAuthorization(amount)--> ArcadeTips --transfer(amount)--> player
+                                                        └── records (giver, id) -> { player, amount, time }
 ```
 
 The contract's balance is nothing before a call and nothing after it. No fee, no withdrawal, no
-refund: a gift that cannot be delivered reverts and stays in the giver's wallet.
+refund: a gift that cannot be made reverts and stays in the giver's wallet.
 
 ## Security Analysis
 
 - **Somebody spending a giver's id first.** A gift is keyed by its giver as well as its id, so
-  the same call sent from another wallet is recorded under that wallet and the real gift still
+  the same id signed by another wallet is recorded under that wallet and the real gift still
   goes through. The server reads the record under the giver's own wallet.
-- **A hostile receiver.** `sendValue` forwards all remaining gas, so a contract receiving a gift
-  runs code inside it. The record is written first; what the receiver can do is refuse (the gift
-  reverts) or give onward with the coin it was just given. The contract holds no coin a receiver
-  could reach.
+- **Somebody sending a gift in the server's place.** Whoever sees the signature may send it, and the
+  gift is made exactly as signed; the server's own transaction then reverts `TipUsed`, and `tipOf`
+  answers it. Sent to the token directly, the signature is refused: only the contract it names may
+  use it.
+- **A giver who changes their mind.** Spending the Diamonds or cancelling the payment between signing
+  and the gift makes the server's `tip` fail, at the cost of its gas; it simulates first.
+- **A hostile receiver.** An ERC-20 transfer runs no code of its receiver's, so a player can neither
+  refuse a gift nor call back in from one.
 - **A call made late.** The server gives every gift a deadline and lets go of one that has run out;
-  without the deadline in the call, a wallet that sent it an hour later would make a gift the
-  server had already called expired. The contract refuses it instead, so the server's word stands.
-- **No server signature.** Whether a gift may be made is the server's to decide before it hands
-  out the call; the contract checks only what it can (somebody, not oneself, something, an id
-  once). A gift made without the server, by somebody calling the contract directly, is a gift
+  without the deadline in the payment, one sent an hour later would make a gift the server had
+  already called expired. The contract refuses it instead, so the server's word stands.
+- **No server signature.** Whether a gift may be made is the server's to decide before it asks for
+  the giver's signature; the contract checks only what it can (somebody, not oneself, something, an
+  id once). A gift made without the server, by somebody calling the contract directly, is a gift
   nobody counts: the server reads only ids it made.
-- **Coin forced into the contract** (a self-destruct) is held and accounted to nobody.
+- **Diamonds sent to the contract by a plain transfer** are held and accounted to nobody. The token's
+  owner can burn them and mint them again where they belong.
 - **A re-org that drops a `tip`** after the server confirmed it would leave a gift told and not
   given. The server reads a gift only once it is mined; on a chain that can re-organise mined
   blocks it should read it a few blocks deep.
@@ -133,24 +156,31 @@ the shop does not get a second of either:
 npx hardhat deploy --sc bazichetips --network nurachain --parameters ./ignition/params.json
 ```
 
-with `admin` (the owner's wallet, default the deployer). See `ignition/modules/bazichetips.ts`.
-Gas measured on the in-process chain: `tip` 81,080 for a giver's gift to a player who already holds coin (two new storage slots and the payment), paid by the giver. Run
+with `diamonds` (`ArcadeDiamonds`' address on the same chain, from `bazichediamonds`, which is
+deployed first; it has no default and cannot be changed afterwards) and `admin` (the owner's wallet,
+default the deployer). See `ignition/modules/bazichetips.ts`.
+Gas measured on the in-process chain: `tip` 145k for a gift to a player who held no Diamonds, paid
+by the server. Run
 `npm run preflight:nurachain` first: it estimates the deployment with the rest.
 
 ## Integration Guide
 
 1. The server writes the donation with an id (32 bytes) and a deadline, and hands the browser the
-   call: `tip(id, player, deadline)` with the amount in wei as its value.
-2. The giver's wallet sends it.
+   payment to sign: `ReceiveWithAuthorization` under the token's domain, `to` this contract, `value`
+   the amount, `validAfter` 0, `validBefore` the deadline and `nonce` `nonceOf(id, player)`.
+2. The giver signs it, and the server simulates `tip` and sends it.
 3. The server reads `tipOf(giver, id)`: a receiver that is not the zero address is a gift. It
    checks the receiver and the amount against what it wrote before it believes it.
-4. A donation the wallet never sent is retried under the same id; one that reverted gets a new id.
+4. A donation not made can be sent again until its deadline, or signed again under the same id: an
+   id is paid once, however many payments were signed for it.
 
 ## Function Reference
 
 | Function | Signature |
 | --- | --- |
-| `tip` | `tip(bytes32 id, address to, uint64 deadline) payable` |
+| `tip` | `tip(address from, bytes32 id, address to, uint256 amount, uint64 deadline, bytes signature)` |
+| `nonceOf` | `nonceOf(bytes32 id, address to) pure returns (bytes32)` |
+| `diamonds` | `diamonds() view returns (address)` |
 | `tipOf` | `tipOf(address from, bytes32 id) view returns (address to, uint256 amount, uint64 givenAt)` |
 | `pause` | `pause()` |
 | `unpause` | `unpause()` |

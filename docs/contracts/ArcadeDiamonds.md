@@ -9,7 +9,7 @@
 | Solidity version | `^0.8.28` (solc 0.8.28, cancun) |
 | Contract type | Concrete, standalone (constructor-deployed) |
 | Token | name `Baziche Diamonds`, symbol `BD`, 18 decimals |
-| Purpose | Diamonds, Arcade's in-game currency, as an ERC-20 that only its owner mints and burns |
+| Purpose | Diamonds, Arcade's in-game currency, as an ERC-20 that only its owner mints and burns, and that a player spends by signing a payment (EIP-3009) |
 | Initial supply | 0 |
 | Upgradeable / Proxy | No / No |
 | License | MIT |
@@ -19,6 +19,10 @@ payment happens off-chain. The token holds what the payment bought: once an orde
 Arcade server sends the pack, bonus included, from its own treasury wallet to the player's wallet
 with a plain ERC-20 `transfer`. The owner keeps that treasury stocked by minting into it.
 
+Players spend them at the vault, the shop, the gifts and the markets without holding any NURA: they
+sign a payment to the contract, and the Arcade server sends it and pays the network's fee (see
+**Signed payments**).
+
 The symbol keeps clear of `DMD`, which another, unrelated token already uses.
 
 ## Inheritance
@@ -26,7 +30,9 @@ The symbol keeps clear of `DMD`, which another, unrelated token already uses.
 ```text
 ArcadeDiamonds
 ├── ERC20         -- balances, transfers, allowances; 18 decimals
-└── Ownable2Step  -- one owner, handed on in two steps; renouncing is disabled
+├── Ownable2Step  -- one owner, handed on in two steps; renouncing is disabled
+├── EIP712        -- domain separator for signed payments ("Baziche Diamonds", "1")
+└── IDiamonds     -- what the vault, the shop, the gifts and the markets ask of it
 ```
 
 ## Keys
@@ -56,10 +62,48 @@ The treasury also pays gas, so it needs native NURA as well as Diamonds.
 | `acceptOwnership()` | the pending owner | `OwnableUnauthorizedAccount` |
 | `renounceOwnership()` | nobody | `RenounceDisabled` for the owner, `OwnableUnauthorizedAccount` for anybody else |
 | `transfer`, `approve`, `transferFrom`, views | anybody | standard ERC-20 |
+| `receiveWithAuthorization(from, to, value, validAfter, validBefore, nonce, signature)` | `to`, on `from`'s signature | `CallerNotPayee`, `AuthorizationNotYetValid`, `AuthorizationExpired`, `AuthorizationUsedOrCanceled`, `InvalidAuthorization`, `ERC20InsufficientBalance` |
+| `cancelAuthorization(authorizer, nonce, signature)` | anybody, on `authorizer`'s signature | `AuthorizationUsedOrCanceled`, `InvalidAuthorization` |
+| `authorizationState(authorizer, nonce)` | anybody | nothing: whether that payment was used or cancelled |
+| `DOMAIN_SEPARATOR()` | anybody | nothing: the domain payments are signed under |
 
 `adminBurn` needs no approval and touches no allowance, like `BridgeToken.adminBurn`. It is named
 apart from ERC-20's usual `burnFrom` on purpose, since wallets and tools expect `burnFrom` to spend an
 allowance. There is no `burnFrom`, and holders cannot burn their own Diamonds.
+
+## Signed payments
+
+EIP-3009's `receiveWithAuthorization`, and nothing else of it but `cancelAuthorization`:
+
+```text
+ReceiveWithAuthorization(address from, address to, uint256 value, uint256 validAfter,
+                         uint256 validBefore, bytes32 nonce)
+CancelAuthorization(address authorizer, bytes32 nonce)
+```
+
+Domain: `name "Baziche Diamonds"`, `version "1"`, the chain id and this contract's address.
+
+- **Only the payee named in it can use one**, so whoever sees a signature on its way cannot take it
+  out of the call it was signed for. `transferWithAuthorization`, which anybody may send, is left out
+  for that reason.
+- **Once, and in its time**: strictly after `validAfter` and strictly before `validBefore`. The nonce
+  is kept per payer, so two payers may use the same one.
+- **The signature is `bytes`**, not `v, r, s`, because a contract wallet may be the payer: its
+  ERC-1271 `isValidSignature` is asked. From a plain wallet it is the usual 65 bytes.
+- **`cancelAuthorization`** spends the nonce before the payment does. Anybody may send it, on the
+  payer's signature.
+
+Each of Arcade's contracts makes the nonce from everything else the payment is for, so one signature
+binds the whole of it. All of them use `validAfter` 0 and their own deadline as `validBefore`:
+
+| `to` | `value` | `nonce` |
+| --- | --- | --- |
+| `ArcadeVault` | the stake | `stakeDigest(player, game, amount, feeBps, commit, nonce, deadline)` |
+| `ArcadeShop` | the quote's price | `quoteDigest(quote)` |
+| `ArcadeTips` | the gift | `nonceOf(id, to)` |
+| `ArcadeMarkets` | the ticket's amount | `ticketDigest(ticket)` |
+
+`AuthorizationUsed(authorizer, nonce)` and `AuthorizationCanceled(authorizer, nonce)` say which.
 
 ## Amounts
 
@@ -107,14 +151,20 @@ What the server should take care of:
 - The owner can burn any holder's Diamonds, without asking. That is a deliberate power, not an
   oversight: Diamonds stolen from the treasury, or sent somewhere by mistake, can be burned where
   they sit and minted again where they belong. Everyone holding Diamonds trusts the owner with it.
+  That covers what the vault, the shop and the markets hold too: burned there, it leaves them owing
+  more than they have, which their `solvent()` reports.
+- A signed payment is money: whoever holds the signature cannot redirect it, but the contract it names
+  can take it until it expires. Arcade's payments are good for minutes, and the wallet shows the payee,
+  the amount and the times.
 - No pause, no blocklist, no permit, no upgradeability.
 - The contract holds no balance of its own and has no rescue function. Diamonds sent to the
   contract's own address stay there.
 
 ## Deployment
 
-The `bazichediamonds` Ignition group, alone, so a chain that already holds the other Baziche
-contracts is not given a second of each:
+The `bazichediamonds` Ignition group, alone, and before the other Baziche groups: the vault, the shop,
+the gifts and the markets are each given this contract's address as their `diamonds` parameter, and
+cannot be given another afterwards.
 
 ```bash
 npx hardhat deploy --sc bazichediamonds --network nurachain --parameters ./ignition/params.json

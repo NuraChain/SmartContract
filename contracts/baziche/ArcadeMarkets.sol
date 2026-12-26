@@ -2,15 +2,17 @@
 pragma solidity ^0.8.28;
 
 import {AccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import {Address} from "@openzeppelin/contracts/utils/Address.sol";
+
+import {IDiamonds} from "./IDiamonds.sol";
 
 /**
  * @title ArcadeMarkets
- * @notice Pari-mutuel markets on Arcade's games, in native NURA. Many people back the outcomes of
+ * @notice Pari-mutuel markets on Arcade's games, in Diamonds. Many people back the outcomes of
  *         one game, each with a stake of their own; when the game is over, whoever backed the
  *         outcome that happened shares everything that was staked, by their stakes, less the fee
  *         the market names. Nobody is matched with anybody and nobody offers odds: the only money
@@ -19,7 +21,10 @@ import {Address} from "@openzeppelin/contracts/utils/Address.sol";
  * Every position comes with a `Ticket` (EIP-712) the Arcade server signs with a key that holds
  * OPERATOR_ROLE, for one bettor, one market, one outcome and one exact amount, good for a short
  * while. Who may bet, and how much, is the server's to decide, and the contract takes no stake
- * without a ticket. A ticket names its market's `Terms` by their hash and brings them with it: the
+ * without a ticket. The bettor signs a payment of exactly that amount
+ * (`ArcadeDiamonds.receiveWithAuthorization`) whose nonce is the ticket's hash, `ticketDigest`, so
+ * it is good for that position alone, and anybody may send the two together: the Arcade server
+ * does, and pays the network's fee. A ticket names its market's `Terms` by their hash and brings them with it: the
  * first ticket of a market opens it and the contract keeps the hash, so nobody pays to open a
  * market nobody bets on, and every later ticket must name and bring the same terms.
  *
@@ -32,8 +37,8 @@ import {Address} from "@openzeppelin/contracts/utils/Address.sol";
  * the settlement, which refunds every stake: a leaked operator key that settles a market its own
  * way is caught there by whoever watches the chain against the server's records.
  *
- * Money leaves only through `claim`, pulled by each bettor for their own positions, and through
- * `withdrawFees`, for the owner. A winning position is paid its share of what is left to pay,
+ * Money leaves only through `claim`, which pays a position's own bettor whoever sends it, and
+ * through `withdrawFees`, for the owner. A winning position is paid its share of what is left to pay,
  * `left * stake / backingLeft`, both falling as each is paid, so the last winner to claim is paid
  * the exact remainder and no unit is left behind. A market refunds every stake in full, and takes
  * no fee, when it is cancelled or expires, when nobody backed the outcome that happened, or when
@@ -44,8 +49,8 @@ import {Address} from "@openzeppelin/contracts/utils/Address.sol";
  *      - No upgradeability. A new version is a new address; what a market recorded stays where it
  *        is.
  *      - No sweep. A share nobody claims stays theirs for as long as the contract exists.
- *      - No `receive`. Coin comes in through `place`; a plain transfer is refused rather than
- *        left nobody's.
+ *      - Diamonds come in through `place` and `fund`. One sent by a plain transfer is nobody's
+ *        here; the token's owner can burn it and mint it again where it belongs.
  *      - No odds, no house and no liquidity: a market pays out exactly what was staked in it.
  *      - No path from the operator to a stake but `settle` and `cancel`, and no path from the
  *        owner to a stake but `overturn`, which only gives stakes back; the owner takes only
@@ -53,10 +58,12 @@ import {Address} from "@openzeppelin/contracts/utils/Address.sol";
  *      - One owner, handed over in two steps, as the vault and the shop are:
  *        `beginDefaultAdminTransfer`, then `acceptDefaultAdminTransfer` from the next owner;
  *        PAUSER_ROLE goes with it. Pausing stops new positions and nothing else.
- *      - Coin leaves only after the state it settles is written, behind nonReentrant. `place`
- *        hands control to nobody.
+ *      - Diamonds leave only after the state they settle is written, behind nonReentrant.
+ *        `diamonds` hands control to nobody.
  */
 contract ArcadeMarkets is AccessControlDefaultAdminRules, Pausable, ReentrancyGuard, EIP712 {
+    using SafeERC20 for IDiamonds;
+
     /// @notice May sign tickets, settle markets and cancel them. Meant for the Arcade server's key.
     bytes32 public constant OPERATOR_ROLE = keccak256("OPERATOR_ROLE");
 
@@ -112,9 +119,9 @@ contract ArcadeMarkets is AccessControlDefaultAdminRules, Pausable, ReentrancyGu
      * @param outcomes     How many outcomes it has, from 2 to MAX_OUTCOMES; an outcome is an index.
      * @param closesAt     Unix time from which no position is taken.
      * @param feeBps       The part of the pool taken as a fee when a winner is paid, at most MAX_FEE_BPS.
-     * @param maxStake     The most one position may stake, in wei.
-     * @param maxPerBettor The most one bettor may stake in this market, in wei.
-     * @param maxPool      The most the whole market may hold, in wei.
+     * @param maxStake     The most one position may stake, in the smallest unit.
+     * @param maxPerBettor The most one bettor may stake in this market, in the smallest unit.
+     * @param maxPool      The most the whole market may hold, in the smallest unit.
      * @param minBettors   The fewest distinct bettors for a winner to be paid, at least 2.
      * @param minOutcomes  The fewest outcomes backed for a winner to be paid, at least 2.
      */
@@ -136,10 +143,10 @@ contract ArcadeMarkets is AccessControlDefaultAdminRules, Pausable, ReentrancyGu
      * @param id       The position's id, used once ever.
      * @param market   The market it is in.
      * @param terms    The hash of that market's terms.
-     * @param bettor   The only address that may place it.
+     * @param bettor   Whose position it is, who must have signed the payment.
      * @param outcome  The outcome it backs.
-     * @param amount   Exactly what `place` must be sent, in wei.
-     * @param deadline Unix time after which the ticket is no longer good.
+     * @param amount   Exactly what the bettor pays, in the smallest unit of a Diamond.
+     * @param deadline Unix time from which the ticket is no longer good; the payment's `validBefore`.
      */
     struct Ticket {
         bytes32 id;
@@ -184,6 +191,9 @@ contract ArcadeMarkets is AccessControlDefaultAdminRules, Pausable, ReentrancyGu
         uint256 amount;
     }
 
+    /// @notice The Diamonds markets are played in: `ArcadeDiamonds`.
+    IDiamonds public immutable diamonds;
+
     /// @notice The key tickets are signed with, as last set by the constructor or `setOperator`.
     address public operator;
 
@@ -221,7 +231,6 @@ contract ArcadeMarkets is AccessControlDefaultAdminRules, Pausable, ReentrancyGu
     error TermsMismatch(bytes32 market, bytes32 terms);
     error TicketUsed(bytes32 ticket);
     error NotBettor(bytes32 ticket, address bettor);
-    error WrongAmount(bytes32 ticket, uint256 amount, uint256 sent);
     error TicketExpired(bytes32 ticket, uint64 deadline);
     error TicketTooLong(bytes32 ticket, uint64 deadline);
     error InvalidSignature(bytes32 ticket);
@@ -245,17 +254,19 @@ contract ArcadeMarkets is AccessControlDefaultAdminRules, Pausable, ReentrancyGu
     error InsufficientFees(uint256 available, uint256 required);
 
     /**
+     * @param diamonds_      `ArcadeDiamonds`.
      * @param admin          The owner: receives DEFAULT_ADMIN_ROLE and PAUSER_ROLE. The owner's wallet, or a multisig.
      * @param operator_      The Arcade server's key. Receives OPERATOR_ROLE.
      * @param disputeWindow_ How long a settled market's winners wait to claim, in seconds, at most MAX_DISPUTE_WINDOW.
      */
-    constructor(address admin, address operator_, uint64 disputeWindow_)
+    constructor(IDiamonds diamonds_, address admin, address operator_, uint64 disputeWindow_)
         AccessControlDefaultAdminRules(0, admin)
         EIP712("ArcadeMarkets", "1")
     {
-        if (operator_ == address(0)) revert ZeroAddress();
+        if (address(diamonds_) == address(0) || operator_ == address(0)) revert ZeroAddress();
         _checkDisputeWindow(disputeWindow_);
 
+        diamonds = diamonds_;
         operator = operator_;
         disputeWindow = disputeWindow_;
 
@@ -276,35 +287,48 @@ contract ArcadeMarkets is AccessControlDefaultAdminRules, Pausable, ReentrancyGu
      * @param terms     The market's terms, which must be the ones the ticket names by their hash.
      * @param ticket    The position, its bettor, its amount and its deadline.
      * @param signature The operator's signature over `ticket`.
-     * @dev Refuses by name - TicketUsed, NotBettor, ZeroAmount, WrongAmount, TicketExpired,
-     *      TicketTooLong, InvalidSignature, TermsMismatch, InvalidTerms, MarketClosed,
-     *      OutcomeOutOfRange, StakeTooLarge, BettorLimit, PoolLimit - so a wallet that simulates
-     *      the call first says why. Sends nothing.
+     * @param payment   The bettor's signature over their payment of `ticket.amount` Diamonds to
+     *                  this contract, good until `ticket.deadline`, with `ticketDigest(ticket)` as
+     *                  its nonce.
+     * @dev Anybody may send it. Refuses by name - TicketUsed, ZeroAddress, ZeroAmount,
+     *      TicketExpired, TicketTooLong, InvalidSignature, TermsMismatch, InvalidTerms,
+     *      MarketClosed, OutcomeOutOfRange, StakeTooLarge, BettorLimit, PoolLimit, and the token's
+     *      own InvalidAuthorization and ERC20InsufficientBalance - so a server that simulates the
+     *      call first knows why.
      */
-    function place(Terms calldata terms, Ticket calldata ticket, bytes calldata signature) external payable whenNotPaused {
-        _checkTicket(ticket, signature);
+    function place(
+        Terms calldata terms,
+        Ticket calldata ticket,
+        bytes calldata signature,
+        bytes calldata payment
+    ) external whenNotPaused {
+        bytes32 digest = _checkTicket(ticket, signature);
         _take(_marketFor(terms, ticket), terms, ticket);
+        diamonds.receiveWithAuthorization(
+            ticket.bettor, address(this), ticket.amount, 0, ticket.deadline, digest, payment
+        );
     }
 
     /**
-     * @notice Pays the caller everything their positions are owed: a winner's share, or a stake
-     *         back from a market that refunds.
-     * @param tickets The caller's own positions, one or many.
-     * @dev Never paused. Refuses by name - NoTickets, UnknownTicket, NotBettor, AlreadyClaimed,
-     *      MarketOpen, NothingOwed, NotYetClaimable - and pays nothing unless every position named
-     *      is owed something now. Every position is marked before the coin leaves, and nonReentrant is the
-     *      second line of defence.
+     * @notice Pays one bettor everything the positions named are owed: a winner's share, or a
+     *         stake back from a market that refunds.
+     * @param tickets The bettor's own positions, one or many, all of one bettor.
+     * @dev Anybody may send it: it pays the positions' own bettor and nobody else, so the Arcade
+     *      server sends it for them. Never paused. Refuses by name - NoTickets, UnknownTicket,
+     *      NotBettor, AlreadyClaimed, MarketOpen, NothingOwed, NotYetClaimable - and pays nothing
+     *      unless every position named is owed something now. Every position is marked before the
+     *      Diamonds leave.
      */
     function claim(bytes32[] calldata tickets) external nonReentrant {
         if (tickets.length == 0) revert NoTickets();
 
-        address bettor = _msgSender();
+        address bettor = _positions[tickets[0]].bettor;
         uint256 total = 0;
         for (uint256 i = 0; i < tickets.length; ++i) {
             total += _claim(tickets[i], bettor);
         }
 
-        Address.sendValue(payable(bettor), total);
+        diamonds.safeTransfer(bettor, total);
     }
 
     // -------------------------------------------------------------------------------
@@ -396,16 +420,18 @@ contract ArcadeMarkets is AccessControlDefaultAdminRules, Pausable, ReentrancyGu
         fees -= amount;
 
         emit FeesWithdrawn(to, amount);
-        Address.sendValue(payable(to), amount);
+        diamonds.safeTransfer(to, amount);
     }
 
-    /// @notice Adds the coin sent to fees, so a settlement can be overturned after its fee was withdrawn.
-    function fund() external payable onlyRole(DEFAULT_ADMIN_ROLE) {
-        if (msg.value == 0) revert ZeroAmount();
+    /// @notice Adds `amount` of the caller's Diamonds, which they approved first, to fees, so a
+    ///         settlement can be overturned after its fee was withdrawn.
+    function fund(uint256 amount) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (amount == 0) revert ZeroAmount();
 
-        fees += msg.value;
+        fees += amount;
 
-        emit Funded(_msgSender(), msg.value);
+        emit Funded(_msgSender(), amount);
+        diamonds.safeTransferFrom(_msgSender(), address(this), amount);
     }
 
     /// @notice Sets how long the winners of markets settled from now on wait to claim, at most a day.
@@ -491,30 +517,31 @@ contract ArcadeMarkets is AccessControlDefaultAdminRules, Pausable, ReentrancyGu
         return _termsHash(terms);
     }
 
-    /// @notice The EIP-712 digest the operator signs for one ticket. For servers and tests.
+    /// @notice The EIP-712 digest the operator signs for one ticket, and the nonce its bettor pays
+    ///         it with. For servers and tests.
     function ticketDigest(Ticket calldata ticket) external view returns (bytes32) {
         return _ticketDigest(ticket);
     }
 
     /// @notice Whether the contract holds at least every stake, share and refund it owes, and its fees.
     function solvent() external view returns (bool) {
-        return address(this).balance >= owed + fees;
+        return diamonds.balanceOf(address(this)) >= owed + fees;
     }
 
     // -------------------------------------------------------------------------------
     // Internals
     // -------------------------------------------------------------------------------
 
-    function _checkTicket(Ticket calldata ticket, bytes calldata signature) private view {
+    function _checkTicket(Ticket calldata ticket, bytes calldata signature) private view returns (bytes32 digest) {
         bytes32 id = ticket.id;
         if (_positions[id].bettor != address(0)) revert TicketUsed(id);
-        if (ticket.bettor != _msgSender()) revert NotBettor(id, ticket.bettor);
+        if (ticket.bettor == address(0)) revert ZeroAddress();
         if (ticket.amount == 0) revert ZeroAmount();
-        if (msg.value != ticket.amount) revert WrongAmount(id, ticket.amount, msg.value);
-        if (ticket.deadline < block.timestamp) revert TicketExpired(id, ticket.deadline);
+        if (ticket.deadline <= block.timestamp) revert TicketExpired(id, ticket.deadline);
         if (ticket.deadline > block.timestamp + MAX_TICKET_LIFE) revert TicketTooLong(id, ticket.deadline);
 
-        (address signer, ECDSA.RecoverError failure,) = ECDSA.tryRecoverCalldata(_ticketDigest(ticket), signature);
+        digest = _ticketDigest(ticket);
+        (address signer, ECDSA.RecoverError failure,) = ECDSA.tryRecoverCalldata(digest, signature);
         if (failure != ECDSA.RecoverError.NoError || !hasRole(OPERATOR_ROLE, signer)) revert InvalidSignature(id);
     }
 

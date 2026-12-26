@@ -2,19 +2,22 @@ import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
 
 /**
  * ArcadeVault, from contracts/baziche — deployed by `npm run deploy:nurachain:baziche`,
- * or `npx hardhat deploy --sc baziche --network <network>`. It holds the NURA players stake on
- * Arcade's paid tables. The folder's other contracts each have a group of their own.
+ * or `npx hardhat deploy --sc baziche --network <network>`. It holds the Diamonds players stake
+ * on Arcade's paid tables. The folder's other contracts each have a group of their own.
  *
  *   {
  *     "baziche": {
+ *       "diamonds":      "0xArcadeDiamonds",
  *       "admin":         "0xYourAdminWallet",
  *       "referee":       "0xTheArcadeServersKey",
  *       "fee":           500,
- *       "referralShare": 2000,
  *       "maxStake":      "1000000000000000000000n",
  *       "reclaimAfter":  259200
  *     }
  *   }
+ *
+ * `diamonds` is ArcadeDiamonds' address on the same chain, from `bazichediamonds`, which is deployed
+ * first. It has no default and cannot be changed afterwards.
  *
  * `admin` defaults to the deployer and receives the vault's admin and pauser roles.
  *
@@ -25,22 +28,20 @@ import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
  * on in two steps: `beginDefaultAdminTransfer(next)`, then `acceptDefaultAdminTransfer()` from
  * the next owner.
  *
- * `fee` is in basis points (500 is 5%, from 100 to 1,500), `referralShare` is the part of each
- * seat's fee its player's referrer gets, in basis points of the fee (2,000 is a fifth, from 100
- * to 7,500), `maxStake` is the most one player may
- * stake on one game in wei (1,000 NURA by default), and `reclaimAfter` is how many seconds
+ * `fee` is in basis points (500 is 5%, from 100 to 1,500), `maxStake` is the most one player may
+ * stake on one game, with 18 decimals (1,000 Diamonds by default), and `reclaimAfter` is how many seconds
  * after a game opens anybody may return its stakes if it was never paid (three days by
  * default, between one and thirty). The last one is immutable.
  */
 export default buildModule("baziche", (m) => {
+  const diamonds = m.getParameter<string>("diamonds");
   const admin = m.getParameter("admin", m.getAccount(0));
   const referee = m.getParameter("referee", m.getAccount(0));
   const fee = m.getParameter("fee", 500);
-  const referralShare = m.getParameter("referralShare", 2_000);
   const maxStake = m.getParameter("maxStake", 1_000n * 10n ** 18n);
   const reclaimAfter = m.getParameter("reclaimAfter", 3 * 24 * 60 * 60);
 
-  const vault = m.contract("ArcadeVault", [admin, referee, fee, referralShare, maxStake, reclaimAfter]);
+  const vault = m.contract("ArcadeVault", [diamonds, admin, referee, fee, maxStake, reclaimAfter]);
 
   return { vault };
 });

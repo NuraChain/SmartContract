@@ -36,22 +36,25 @@ function probes(deployer: string) {
       { name: "QuoterV2", args: [deployer, deployer] },
       { name: "TickLens", args: [] },
     ],
+    // The vault, the shop, the gifts and the markets take the address of ArcadeDiamonds first, and
+    // only store it, so the deployer's stands in for it: nothing has to be deployed to estimate them.
+    //
     // The vault's referee, fee, ceiling and wait are deploy parameters, and its constructor
     // only checks and stores them, so these estimate the gas the real ones will.
     baziche: [
-      { name: "ArcadeVault", args: [deployer, deployer, 500, 2_000, 1_000n * 10n ** 18n, 3n * 24n * 60n * 60n] },
+      { name: "ArcadeVault", args: [deployer, deployer, deployer, 500, 1_000n * 10n ** 18n, 3n * 24n * 60n * 60n] },
     ],
     // The shop's seller and inviters' share are deploy parameters, only checked and stored.
     bazicheshop: [
-      { name: "ArcadeShop", args: [deployer, deployer, 1_000] },
+      { name: "ArcadeShop", args: [deployer, deployer, deployer, 1_000] },
     ],
-    // The gifts' contract takes its owner and nothing else.
+    // The gifts' contract takes the Diamonds and its owner, and nothing else.
     bazichetips: [
-      { name: "ArcadeTips", args: [deployer] },
+      { name: "ArcadeTips", args: [deployer, deployer] },
     ],
     // The markets take their owner, their operator and their dispute window, and only check and store them.
     bazichemarkets: [
-      { name: "ArcadeMarkets", args: [deployer, deployer, 900] },
+      { name: "ArcadeMarkets", args: [deployer, deployer, deployer, 900] },
     ],
     // The diamonds take their owner and nothing else, and mint nothing at deployment.
     bazichediamonds: [
@@ -77,16 +80,16 @@ const LIBRARY_LINKED = new Set(["NonfungibleTokenPositionDescriptor"]);
  * What the Arcade server's referee spends on one paid game of nine seats, the most a game holds:
  * `open` and `settle` as the vault's own tests measure them.
  */
-const OPEN_GAS_NINE = 943_000n;
-const SETTLE_GAS_NINE = 114_000n;
+const OPEN_GAS_NINE = 1_030_000n;
+const SETTLE_GAS_NINE = 123_000n;
 
 /** The most one `buy` costs, with an inviter to credit, as the shop's own tests measure it. */
-const BUY_GAS_INVITED = 180_000n;
+const BUY_GAS_INVITED = 230_000n;
 
 /** Arcade's referee never pays less than this on Nurachain (its NURA_GAS_FLOOR). */
 const REFEREE_FLOOR = 47_000_000_000n;
 
-/** The sizes of table Arcade plays for NURA, from two seats to nine. */
+/** The sizes of table Arcade plays for Diamonds, from two seats to nine. */
 const TABLE_SIZES = [2, 3, 4, 6, 9];
 
 async function main() {
@@ -215,8 +218,9 @@ async function main() {
     );
   }
 
-  // A sale in Arcade's shop is one `buy` from the buyer's own wallet: a quote and the seller's
-  // signature, sent the same way, and the gas the buyer pays for it at the floor.
+  // A sale in Arcade's shop is one `buy` the Arcade server sends: a quote, the seller's signature
+  // and the buyer's over their payment, sent the same way, and the gas the server pays for it at
+  // the floor. The buyer pays Diamonds and no gas.
   console.log(`\nArcade's shop`);
   const shop = (await ethers.getContractFactory("ArcadeShop")).interface;
   const quote = {
@@ -227,7 +231,7 @@ async function main() {
     referrer: deployer.address,
     deadline: 2n ** 63n,
   };
-  const sale = shop.encodeFunctionData("buy", [quote, `0x${"ab".repeat(65)}`]);
+  const sale = shop.encodeFunctionData("buy", [quote, `0x${"ab".repeat(65)}`, `0x${"ab".repeat(65)}`]);
   const saleBytes = (sale.length - 2) / 2;
   try {
     await ethers.provider.call({ to: deployer.address, data: sale });
@@ -238,7 +242,7 @@ async function main() {
         `so nobody could pay Arcade's shop there.`,
     );
   }
-  console.log(`  One sale:       ${ethers.formatEther(BUY_GAS_INVITED * refereePrice)} (native) of gas at most, paid by the buyer`);
+  console.log(`  One sale:       ${ethers.formatEther(BUY_GAS_INVITED * refereePrice)} (native) of gas at most, paid by the Arcade server`);
 
   if (oversized.length > 0) {
     throw new Error(

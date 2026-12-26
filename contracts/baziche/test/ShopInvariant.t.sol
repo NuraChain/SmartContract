@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
+import {ArcadeDiamonds} from "../ArcadeDiamonds.sol";
 import {ArcadeShop} from "../ArcadeShop.sol";
+import {Payments} from "./Payments.sol";
 
 interface Vm {
     function addr(uint256 privateKey) external pure returns (address);
     function sign(uint256 privateKey, bytes32 digest) external pure returns (uint8 v, bytes32 r, bytes32 s);
-    function deal(address who, uint256 newBalance) external;
     function prank(address sender) external;
 }
 
 /**
  * Drives the shop through random sequences on behalf of the invariant runner: sales with real
- * signatures from the seller's key, some with an inviter, refunds before and after the inviter
- * claimed, claims, withdrawals, top-ups and the inviters' share moved between sales, so every
- * path that moves the shop's books is exercised.
+ * signatures from the seller's key and the buyer's, some with an inviter, refunds before and after
+ * the inviter claimed, claims, withdrawals, top-ups, the inviters' share moved between sales and
+ * Diamonds sent to the shop by a plain transfer, so every path that moves the shop's books is
+ * exercised.
  *
  * Every action guards its own preconditions and returns early instead of reverting, so the
  * fuzzer spends its budget on sequences that reach the shop. It mirrors what was sold and what
@@ -25,6 +27,7 @@ contract ShopHandler {
 
     uint256 public constant ACTORS = 4;
 
+    ArcadeDiamonds public immutable diamonds;
     ArcadeShop public immutable shop;
     uint256 private immutable sellerKey;
     address private immutable admin;
@@ -40,10 +43,14 @@ contract ShopHandler {
     /// @notice Everything that ever left it: refunds, claims and withdrawals.
     uint256 public ghostOut;
 
+    /// @notice What was sent to the shop by plain transfers, which belongs to no sale.
+    uint256 public ghostStray;
+
     /// @notice How many sales were made, which also names the next order.
     uint256 public sales;
 
-    constructor(ArcadeShop shop_, uint256 sellerKey_, address admin_) {
+    constructor(ArcadeDiamonds diamonds_, ArcadeShop shop_, uint256 sellerKey_, address admin_) {
+        diamonds = diamonds_;
         shop = shop_;
         sellerKey = sellerKey_;
         admin = admin_;
@@ -62,29 +69,29 @@ contract ShopHandler {
     // -------------------------------------------------------------------------------
 
     function buy(uint256 who, uint256 inviter, uint256 priceSeed) external {
-        address buyer = actors[who % ACTORS];
         // The inviter is another actor, the buyer themselves (which the shop ignores) or nobody.
         uint256 pick = inviter % (ACTORS + 1);
-        address referrer = pick == ACTORS ? address(0) : actors[pick];
-        uint256 price = 1 + (priceSeed % 1_000 ether);
 
         ArcadeShop.Quote memory quote = ArcadeShop.Quote({
             order: keccak256(abi.encode("order", sales)),
-            buyer: buyer,
+            buyer: actors[who % ACTORS],
             item: keccak256(abi.encode("item", priceSeed % 7)),
-            price: price,
-            referrer: referrer,
+            price: 1 + (priceSeed % 1_000 ether),
+            referrer: pick == ACTORS ? address(0) : actors[pick],
             deadline: uint64(block.timestamp + 1800)
         });
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(sellerKey, shop.quoteDigest(quote));
+        bytes32 digest = shop.quoteDigest(quote);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(sellerKey, digest);
+        bytes memory payment = Payments.sign(
+            diamonds, keys[who % ACTORS], quote.buyer, address(shop), quote.price, quote.deadline, digest
+        );
 
-        vm.deal(buyer, buyer.balance + price);
-        vm.prank(buyer);
-        shop.buy{value: price}(quote, abi.encodePacked(r, s, v));
+        _mint(quote.buyer, quote.price);
+        shop.buy(quote, abi.encodePacked(r, s, v), payment);
 
         sold.push(quote.order);
         sales += 1;
-        ghostIn += price;
+        ghostIn += quote.price;
     }
 
     function refund(uint256 pick) external {
@@ -98,9 +105,11 @@ contract ShopHandler {
         uint256 owed = price - back;
         if (owed > shop.revenue()) {
             uint256 topUp = owed - shop.revenue();
-            vm.deal(admin, admin.balance + topUp);
+            _mint(admin, topUp);
             vm.prank(admin);
-            shop.fund{value: topUp}();
+            diamonds.approve(address(shop), topUp);
+            vm.prank(admin);
+            shop.fund(topUp);
             ghostIn += topUp;
         }
 
@@ -133,24 +142,38 @@ contract ShopHandler {
         vm.prank(admin);
         shop.setReferralBps(uint16(seed % 3_001));
     }
+
+    function stray(uint256 amountSeed) external {
+        uint256 amount = 1 + (amountSeed % 10 ether);
+        _mint(address(this), amount);
+        require(diamonds.transfer(address(shop), amount), "transfer");
+        ghostStray += amount;
+    }
+
+    function _mint(address to, uint256 amount) private {
+        vm.prank(admin);
+        diamonds.mint(to, amount);
+    }
 }
 
 /**
- * Invariants over the shop's money: whatever the sequence, it holds exactly its revenue and
- * every inviter's unclaimed credit; the credits add up to its own total; and what it holds is
- * exactly what came in less what went out.
+ * Invariants over the shop's money: whatever the sequence, it holds exactly its revenue, every
+ * inviter's unclaimed credit and whatever was sent to it by mistake; the credits add up to its own
+ * total; and its books are exactly what came in less what went out.
  */
 contract ShopInvariantTest {
     address private constant ADMIN = address(0xAD);
     uint256 private constant SELLER_KEY = 0x5E11E2;
 
+    ArcadeDiamonds private diamonds;
     ArcadeShop private shop;
     ShopHandler private handler;
 
     function setUp() public {
         Vm vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
-        shop = new ArcadeShop(ADMIN, vm.addr(SELLER_KEY), 1_000);
-        handler = new ShopHandler(shop, SELLER_KEY, ADMIN);
+        diamonds = new ArcadeDiamonds(ADMIN);
+        shop = new ArcadeShop(diamonds, ADMIN, vm.addr(SELLER_KEY), 1_000);
+        handler = new ShopHandler(diamonds, shop, SELLER_KEY, ADMIN);
     }
 
     function targetContracts() public view returns (address[] memory targets) {
@@ -159,7 +182,7 @@ contract ShopInvariantTest {
     }
 
     function invariant_theShopHoldsEveryWeiItOwes() public view {
-        assert(address(shop).balance == shop.revenue() + shop.totalEarnings());
+        assert(diamonds.balanceOf(address(shop)) == shop.revenue() + shop.totalEarnings() + handler.ghostStray());
         assert(shop.solvent());
     }
 
@@ -172,7 +195,7 @@ contract ShopInvariantTest {
         assert(credited == shop.totalEarnings());
     }
 
-    function invariant_whatItHoldsIsWhatCameInLessWhatLeft() public view {
-        assert(address(shop).balance == handler.ghostIn() - handler.ghostOut());
+    function invariant_itsBooksAreWhatCameInLessWhatLeft() public view {
+        assert(shop.revenue() + shop.totalEarnings() == handler.ghostIn() - handler.ghostOut());
     }
 }

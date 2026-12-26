@@ -2,29 +2,33 @@
 pragma solidity ^0.8.28;
 
 import {AccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import {Address} from "@openzeppelin/contracts/utils/Address.sol";
+
+import {IDiamonds} from "./IDiamonds.sol";
 
 /**
  * @title ArcadeShop
  * @notice Sells Arcade's looks - dice, pawns, card backs, avatar decorations and the rest - for
- *         native NURA. A buyer pays this contract from their own wallet, and the sale is what the
+ *         Diamonds. A buyer pays this contract from their own wallet, and the sale is what the
  *         Arcade server reads before it hands the look over.
  *
  * The server prices every sale: it signs a `Quote` (EIP-712) for one order, one buyer and one
- * price, good for a short while, with the key that holds SELLER_ROLE. The buyer sends the quote
- * and its exact price to `buy`, and the contract takes it only as it was signed:
+ * price, good for a short while, with the key that holds SELLER_ROLE. The buyer signs a payment of
+ * exactly that price (`ArcadeDiamonds.receiveWithAuthorization`) whose nonce is the quote's hash,
+ * `quoteDigest`, so it is good for that order alone. Anybody may then send both to `buy` - the
+ * Arcade server does, and pays the network's fee - and the contract takes them only as signed:
  *
  *   - from the buyer it names, at exactly its price, before its deadline;
  *   - once per order, whatever became of the sale;
  *   - signed by a key that holds SELLER_ROLE at the moment of the sale.
  *
  * So a wrong payment never leaves a wallet: another buyer, another price, an expired quote or
- * an order already sold is refused, and the coin stays where it was. What the seller's key can
- * do is sign quotes, and nothing else; a leaked key can give looks away, never move coin, and
+ * an order already sold is refused, and the Diamonds stay where they were. What the seller's key can
+ * do is sign quotes, and nothing else; a leaked key can give looks away, never move Diamonds, and
  * `setSeller` or `revokeRole` ends it.
  *
  * Whoever brought a buyer in, named by the server in the quote, is credited `referralBps` of the
@@ -40,14 +44,17 @@ import {Address} from "@openzeppelin/contracts/utils/Address.sol";
  *        so changing a price is not a transaction the owner has to send.
  *      - No path from the owner to an inviter's credit, except through the refund of the sale
  *        that earned it.
- *      - No `receive`. Coin comes in through `buy`, and through `fund` when the owner tops up
- *        revenue for a refund; a plain transfer is refused rather than left nobody's.
+ *      - Diamonds come in through `buy`, and through `fund` when the owner tops up revenue for a
+ *        refund. One sent by a plain transfer is nobody's here; the token's owner can burn it and
+ *        mint it again where it belongs.
  *      - One owner, handed over in two steps, as the vault is: `beginDefaultAdminTransfer`, then
  *        `acceptDefaultAdminTransfer` from the next owner; PAUSER_ROLE goes with it.
- *      - Coin leaves only in `refund`, `withdraw` and `claim`, each after its state is written
- *        and behind nonReentrant. `buy` hands control to nobody.
+ *      - Diamonds leave only in `refund`, `withdraw` and `claim`, each after its state is written
+ *        and behind nonReentrant. `diamonds` hands control to nobody.
  */
 contract ArcadeShop is AccessControlDefaultAdminRules, Pausable, ReentrancyGuard, EIP712 {
+    using SafeERC20 for IDiamonds;
+
     /// @notice May sign quotes. Meant for the Arcade server's key alone.
     bytes32 public constant SELLER_ROLE = keccak256("SELLER_ROLE");
 
@@ -70,11 +77,11 @@ contract ArcadeShop is AccessControlDefaultAdminRules, Pausable, ReentrancyGuard
     /**
      * @notice One order, as the seller priced it.
      * @param order    The order's id, used once ever.
-     * @param buyer    The only address that may pay it.
+     * @param buyer    Who pays it, and must have signed the payment.
      * @param item     What is being bought, as the server names it; recorded in `Bought`.
-     * @param price    Exactly what `buy` must be sent, in wei.
+     * @param price    Exactly what the buyer pays, in the smallest unit of a Diamond.
      * @param referrer Whoever brought the buyer in, or the zero address.
-     * @param deadline Unix time after which the quote is no longer good.
+     * @param deadline Unix time from which the quote is no longer good; the payment's `validBefore`.
      */
     struct Quote {
         bytes32 order;
@@ -93,6 +100,9 @@ contract ArcadeShop is AccessControlDefaultAdminRules, Pausable, ReentrancyGuard
         uint256 price;
         uint256 cut;
     }
+
+    /// @notice The Diamonds looks are paid for in: `ArcadeDiamonds`.
+    IDiamonds public immutable diamonds;
 
     /// @notice The key quotes are signed with, as last set by the constructor or `setSeller`.
     address public seller;
@@ -130,8 +140,6 @@ contract ArcadeShop is AccessControlDefaultAdminRules, Pausable, ReentrancyGuard
     error ZeroAmount();
     error ReferralBpsOutOfRange(uint16 bps);
     error OrderSold(bytes32 order);
-    error NotBuyer(bytes32 order, address buyer);
-    error WrongPrice(bytes32 order, uint256 price, uint256 sent);
     error QuoteExpired(bytes32 order, uint64 deadline);
     error QuoteTooLong(bytes32 order, uint64 deadline);
     error InvalidSignature(bytes32 order);
@@ -141,17 +149,19 @@ contract ArcadeShop is AccessControlDefaultAdminRules, Pausable, ReentrancyGuard
     error NothingToClaim();
 
     /**
+     * @param diamonds_    `ArcadeDiamonds`.
      * @param admin        The owner: receives DEFAULT_ADMIN_ROLE and PAUSER_ROLE. The owner's wallet, or a multisig.
      * @param seller_      The Arcade server's key. Receives SELLER_ROLE.
      * @param referralBps_ The part of a sale its inviter is credited, from 0 to MAX_REFERRAL_BPS. 1000 is 10%.
      */
-    constructor(address admin, address seller_, uint16 referralBps_)
+    constructor(IDiamonds diamonds_, address admin, address seller_, uint16 referralBps_)
         AccessControlDefaultAdminRules(0, admin)
         EIP712("ArcadeShop", "1")
     {
-        if (seller_ == address(0)) revert ZeroAddress();
+        if (address(diamonds_) == address(0) || seller_ == address(0)) revert ZeroAddress();
         _checkReferralBps(referralBps_);
 
+        diamonds = diamonds_;
         seller = seller_;
         referralBps = referralBps_;
 
@@ -170,47 +180,22 @@ contract ArcadeShop is AccessControlDefaultAdminRules, Pausable, ReentrancyGuard
      * @notice Pays for one order, exactly as the seller priced it.
      * @param quote     The order, its buyer, its price, its inviter and its deadline.
      * @param signature The seller's signature over `quote`.
-     * @dev Refuses by name - OrderSold, NotBuyer, ZeroAmount, WrongPrice, QuoteExpired,
-     *      QuoteTooLong, InvalidSignature - so a wallet that simulates the call first says why.
-     *      A referrer that is the buyer themselves is no referrer. Sends nothing.
+     * @param payment   The buyer's signature over their payment of `quote.price` Diamonds to this
+     *                  shop, good until `quote.deadline`, with `quoteDigest(quote)` as its nonce.
+     * @dev Anybody may send it. Refuses by name - OrderSold, ZeroAmount, QuoteExpired,
+     *      QuoteTooLong, InvalidSignature, and the token's own InvalidAuthorization and
+     *      ERC20InsufficientBalance - so a server that simulates the call first knows why. A
+     *      referrer that is the buyer themselves is no referrer.
      */
-    function buy(Quote calldata quote, bytes calldata signature) external payable whenNotPaused {
-        bytes32 order = quote.order;
-        Sale storage sale = _sales[order];
-        if (sale.buyer != address(0)) revert OrderSold(order);
-
-        address buyer = _msgSender();
-        if (quote.buyer != buyer) revert NotBuyer(order, quote.buyer);
-        if (quote.price == 0) revert ZeroAmount();
-        if (msg.value != quote.price) revert WrongPrice(order, quote.price, msg.value);
-        if (quote.deadline < block.timestamp) revert QuoteExpired(order, quote.deadline);
-        if (quote.deadline > block.timestamp + MAX_QUOTE_LIFE) revert QuoteTooLong(order, quote.deadline);
-
-        (address signer, ECDSA.RecoverError failure,) = ECDSA.tryRecoverCalldata(_digest(quote), signature);
-        if (failure != ECDSA.RecoverError.NoError || !hasRole(SELLER_ROLE, signer)) revert InvalidSignature(order);
-
-        address referrer = quote.referrer == buyer ? address(0) : quote.referrer;
-        uint256 cut = referrer == address(0) ? 0 : (quote.price * referralBps) / BPS;
-
-        sale.buyer = buyer;
-        sale.paidAt = uint64(block.timestamp);
-        sale.referrer = referrer;
-        sale.price = quote.price;
-        sale.cut = cut;
-
-        if (cut != 0) {
-            earnings[referrer] += cut;
-            totalEarnings += cut;
-        }
-        revenue += quote.price - cut;
-
-        emit Bought(order, buyer, quote.item, quote.price, referrer, cut);
+    function buy(Quote calldata quote, bytes calldata signature, bytes calldata payment) external whenNotPaused {
+        bytes32 digest = _checkQuote(quote, signature);
+        _sell(quote);
+        diamonds.receiveWithAuthorization(quote.buyer, address(this), quote.price, 0, quote.deadline, digest, payment);
     }
 
     /**
-     * @notice Sends the caller every NURA they have been credited for bringing buyers in.
-     * @dev Never paused. The credit is cleared before the transfer, and nonReentrant is the
-     *      second line of defence against a receiver that calls back in.
+     * @notice Sends the caller every Diamond they have been credited for bringing buyers in.
+     * @dev Never paused. The credit is cleared before the transfer.
      */
     function claim() external nonReentrant {
         address referrer = _msgSender();
@@ -221,7 +206,7 @@ contract ArcadeShop is AccessControlDefaultAdminRules, Pausable, ReentrancyGuard
         totalEarnings -= amount;
 
         emit Claimed(referrer, amount);
-        Address.sendValue(payable(referrer), amount);
+        diamonds.safeTransfer(referrer, amount);
     }
 
     // -------------------------------------------------------------------------------
@@ -257,7 +242,7 @@ contract ArcadeShop is AccessControlDefaultAdminRules, Pausable, ReentrancyGuard
         revenue -= owed;
 
         emit Refunded(order, buyer, price, back);
-        Address.sendValue(payable(buyer), price);
+        diamonds.safeTransfer(buyer, price);
     }
 
     /// @notice Sends revenue to `to`. What inviters have not claimed is never revenue.
@@ -269,15 +254,17 @@ contract ArcadeShop is AccessControlDefaultAdminRules, Pausable, ReentrancyGuard
         revenue -= amount;
 
         emit Withdrawn(to, amount);
-        Address.sendValue(payable(to), amount);
+        diamonds.safeTransfer(to, amount);
     }
 
-    /// @notice Adds the coin sent to revenue, so a refund can be paid after revenue was withdrawn.
-    function fund() external payable onlyRole(DEFAULT_ADMIN_ROLE) {
-        if (msg.value == 0) revert ZeroAmount();
+    /// @notice Adds `amount` of the caller's Diamonds, which they approved first, to revenue, so a
+    ///         refund can be paid after revenue was withdrawn.
+    function fund(uint256 amount) external onlyRole(DEFAULT_ADMIN_ROLE) {
+        if (amount == 0) revert ZeroAmount();
 
-        revenue += msg.value;
-        emit Funded(_msgSender(), msg.value);
+        revenue += amount;
+        emit Funded(_msgSender(), amount);
+        diamonds.safeTransferFrom(_msgSender(), address(this), amount);
     }
 
     /**
@@ -329,19 +316,53 @@ contract ArcadeShop is AccessControlDefaultAdminRules, Pausable, ReentrancyGuard
         return (sale.buyer, sale.paidAt, sale.refunded, sale.referrer, sale.price, sale.cut);
     }
 
-    /// @notice The EIP-712 digest the seller signs for one quote. For servers and tests.
+    /// @notice The EIP-712 digest the seller signs for one quote, and the nonce its buyer pays it
+    ///         with. For servers and tests.
     function quoteDigest(Quote calldata quote) external view returns (bytes32) {
         return _digest(quote);
     }
 
     /// @notice Whether the shop holds at least its revenue and every unclaimed credit.
     function solvent() external view returns (bool) {
-        return address(this).balance >= revenue + totalEarnings;
+        return diamonds.balanceOf(address(this)) >= revenue + totalEarnings;
     }
 
     // -------------------------------------------------------------------------------
     // Internals
     // -------------------------------------------------------------------------------
+
+    function _checkQuote(Quote calldata quote, bytes calldata signature) private view returns (bytes32 digest) {
+        bytes32 order = quote.order;
+        if (_sales[order].buyer != address(0)) revert OrderSold(order);
+        if (quote.buyer == address(0)) revert ZeroAddress();
+        if (quote.price == 0) revert ZeroAmount();
+        if (quote.deadline <= block.timestamp) revert QuoteExpired(order, quote.deadline);
+        if (quote.deadline > block.timestamp + MAX_QUOTE_LIFE) revert QuoteTooLong(order, quote.deadline);
+
+        digest = _digest(quote);
+        (address signer, ECDSA.RecoverError failure,) = ECDSA.tryRecoverCalldata(digest, signature);
+        if (failure != ECDSA.RecoverError.NoError || !hasRole(SELLER_ROLE, signer)) revert InvalidSignature(order);
+    }
+
+    function _sell(Quote calldata quote) private {
+        address referrer = quote.referrer == quote.buyer ? address(0) : quote.referrer;
+        uint256 cut = referrer == address(0) ? 0 : (quote.price * referralBps) / BPS;
+
+        Sale storage sale = _sales[quote.order];
+        sale.buyer = quote.buyer;
+        sale.paidAt = uint64(block.timestamp);
+        sale.referrer = referrer;
+        sale.price = quote.price;
+        sale.cut = cut;
+
+        if (cut != 0) {
+            earnings[referrer] += cut;
+            totalEarnings += cut;
+        }
+        revenue += quote.price - cut;
+
+        emit Bought(quote.order, quote.buyer, quote.item, quote.price, referrer, cut);
+    }
 
     function _checkReferralBps(uint16 bps) private pure {
         if (bps > MAX_REFERRAL_BPS) revert ReferralBpsOutOfRange(bps);

@@ -8,11 +8,15 @@ import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
  *
  *   {
  *     "bazichemarkets": {
+ *       "diamonds":      "0xArcadeDiamonds",
  *       "admin":         "0xYourAdminWallet",
  *       "operator":      "0xTheArcadeServersKey",
  *       "disputeWindow": 900
  *     }
  *   }
+ *
+ * `diamonds` is ArcadeDiamonds' address on the same chain, from `bazichediamonds`, which is deployed
+ * first. It has no default and cannot be changed afterwards.
  *
  * `admin` defaults to the deployer and receives DEFAULT_ADMIN_ROLE and PAUSER_ROLE: the owner
  * withdraws fees, replaces the operator, pauses new positions and overturns a settlement in its
@@ -32,11 +36,12 @@ import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
  * A market's fee is a term of each market, which the operator signs, at most 5% on the contract.
  */
 export default buildModule("bazichemarkets", (m) => {
+  const diamonds = m.getParameter<string>("diamonds");
   const admin = m.getParameter("admin", m.getAccount(0));
   const operator = m.getParameter("operator", m.getAccount(0));
   const disputeWindow = m.getParameter("disputeWindow", 900);
 
-  const markets = m.contract("ArcadeMarkets", [admin, operator, disputeWindow]);
+  const markets = m.contract("ArcadeMarkets", [diamonds, admin, operator, disputeWindow]);
 
   return { markets };
 });

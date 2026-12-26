@@ -7,18 +7,23 @@ import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
  *
  *   {
  *     "bazichetips": {
- *       "admin": "0xYourAdminWallet"
+ *       "diamonds": "0xArcadeDiamonds",
+ *       "admin":    "0xYourAdminWallet"
  *     }
  *   }
+ *
+ * `diamonds` is ArcadeDiamonds' address on the same chain, from `bazichediamonds`, which is deployed
+ * first. It has no default and cannot be changed afterwards.
  *
  * `admin` defaults to the deployer and receives DEFAULT_ADMIN_ROLE and PAUSER_ROLE, which is all
  * the contract has: the owner can stop new gifts and start them again, and nothing else. It is
  * handed on in two steps, `beginDefaultAdminTransfer(next)` then `acceptDefaultAdminTransfer()`.
  */
 export default buildModule("bazichetips", (m) => {
+  const diamonds = m.getParameter<string>("diamonds");
   const admin = m.getParameter("admin", m.getAccount(0));
 
-  const tips = m.contract("ArcadeTips", [admin]);
+  const tips = m.contract("ArcadeTips", [diamonds, admin]);
 
   return { tips };
 });

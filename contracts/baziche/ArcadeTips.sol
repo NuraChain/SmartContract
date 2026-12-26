@@ -2,33 +2,37 @@
 pragma solidity ^0.8.28;
 
 import {AccessControlDefaultAdminRules} from "@openzeppelin/contracts/access/extensions/AccessControlDefaultAdminRules.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
-import {Address} from "@openzeppelin/contracts/utils/Address.sol";
+
+import {IDiamonds} from "./IDiamonds.sol";
 
 /**
  * @title ArcadeTips
- * @notice Passes native NURA from somebody watching a game on Arcade to a player of it, and
- *         records the gift under the id the Arcade server gave it. The whole amount reaches the
- *         player in the call that sends it; the contract keeps nothing and takes no fee.
+ * @notice Passes Diamonds from somebody watching a game on Arcade to a player of it, and records
+ *         the gift under the id the Arcade server gave it. The whole amount reaches the player in
+ *         the call that makes it; the contract keeps nothing and takes no fee.
+ *
+ * The giver signs the gift as a payment of Diamonds (`ArcadeDiamonds.receiveWithAuthorization`)
+ * whose nonce is `nonceOf(id, to)`, so the signature is good for this gift and this player alone.
+ * Whoever sends it here - the Arcade server, which pays the network's fee - can change nothing
+ * about it.
  *
  * A gift is recorded under its giver and its id, `tipOf(from, id)`. The server makes the id when
- * it prepares the gift and confirms the gift by asking about it, never by a hash the page reports,
- * so a transaction the wallet sped up or re-priced is found all the same, and an id is paid once.
- * A call carries the deadline the server gave it and is refused after it, so a gift the server let
- * lapse cannot be made late, behind its back.
- * It is keyed by the giver as well as the id, so nobody can spend a giver's id first: the same
- * call sent from another wallet is recorded under that wallet, and the real gift still goes
- * through.
+ * it prepares the gift and confirms the gift by asking about it, never by a transaction's hash, so
+ * a transaction sent again is found all the same, and an id is paid once. A gift carries the
+ * deadline the server gave it and is refused from then on, so one the server let lapse cannot be
+ * made late, behind its back. It is keyed by the giver as well as the id, so nobody can spend a
+ * giver's id first.
  *
  * @dev Deliberate omissions:
  *
  *      - No balance to speak of, so nothing to withdraw, claim or refund: a gift is forwarded in
- *        the call that makes it, or the call reverts and nothing moved. Coin forced in by another
- *        contract's self-destruct stays here; nothing can move it, and nothing counts on it.
- *      - No `receive`. A plain transfer is refused rather than left nobody's.
+ *        the call that makes it, or the call reverts and nothing moved. Diamonds sent here by a
+ *        plain transfer belong to no gift; the token's owner can burn them and mint them again.
  *      - No signature from the server. Whom a giver may give to is the server's to decide before
- *        it hands out the call, and it reads what was recorded before it believes a gift; an id a
- *        giver spends on their own harms nobody but the giver.
+ *        it hands out the gift to sign, and it reads what was recorded before it believes one; an
+ *        id a giver spends on their own harms nobody but the giver.
  *      - No upgradeability. A new version is a new address; what a gift recorded stays where it
  *        is.
  *      - One owner, handed over in two steps (`beginDefaultAdminTransfer`, then
@@ -36,8 +40,13 @@ import {Address} from "@openzeppelin/contracts/utils/Address.sol";
  *        owner may stop new gifts, and that is all the owner may do.
  */
 contract ArcadeTips is AccessControlDefaultAdminRules, Pausable {
+    using SafeERC20 for IDiamonds;
+
     /// @notice May pause and unpause new gifts.
     bytes32 public constant PAUSER_ROLE = keccak256("PAUSER_ROLE");
+
+    /// @notice The Diamonds gifts are made in: `ArcadeDiamonds`.
+    IDiamonds public immutable diamonds;
 
     struct Tip {
         address to;
@@ -55,37 +64,48 @@ contract ArcadeTips is AccessControlDefaultAdminRules, Pausable {
     error TipUsed(address from, bytes32 id);
     error TipExpired(address from, bytes32 id, uint64 deadline);
 
-    /// @param admin The owner: receives DEFAULT_ADMIN_ROLE and PAUSER_ROLE. The owner's wallet, or a multisig.
-    constructor(address admin) AccessControlDefaultAdminRules(0, admin) {
+    /**
+     * @param diamonds_ `ArcadeDiamonds`.
+     * @param admin     The owner: receives DEFAULT_ADMIN_ROLE and PAUSER_ROLE. The owner's wallet, or a multisig.
+     */
+    constructor(IDiamonds diamonds_, address admin) AccessControlDefaultAdminRules(0, admin) {
+        if (address(diamonds_) == address(0)) revert ZeroAddress();
+
+        diamonds = diamonds_;
         _grantRole(PAUSER_ROLE, admin);
     }
 
     /**
-     * @notice Sends everything this call carries to `to`, recorded under the caller and `id`.
-     * @param id       The gift's id, as the Arcade server made it. Each giver uses an id once.
-     * @param to       The player who receives it.
-     * @param deadline Unix time after which the call is refused.
-     * @dev Refuses by name - ZeroAddress, SelfTip, ZeroAmount, TipExpired, TipUsed - so a wallet
-     *      that simulates the call first says why. The record is written before the coin leaves,
-     *      so a receiver that calls back in finds it; a receiver that refuses the coin reverts the
-     *      whole gift.
+     * @notice Sends `amount` of `from`'s Diamonds to `to`, recorded under `from` and `id`.
+     * @param from      The giver, who signed the payment.
+     * @param id        The gift's id, as the Arcade server made it. Each giver uses an id once.
+     * @param to        The player who receives it.
+     * @param amount    How much, as the giver signed it.
+     * @param deadline  Unix time from which the gift is refused; the payment's `validBefore`.
+     * @param signature The giver's signature over the payment, with `nonceOf(id, to)` as its nonce.
+     * @dev Anybody may send it. Refuses by name - ZeroAddress, SelfTip, ZeroAmount, TipExpired,
+     *      TipUsed, and the token's own InvalidAuthorization and ERC20InsufficientBalance - so a
+     *      server that simulates the call first knows why.
      */
-    function tip(bytes32 id, address to, uint64 deadline) external payable whenNotPaused {
-        address from = _msgSender();
+    function tip(address from, bytes32 id, address to, uint256 amount, uint64 deadline, bytes calldata signature)
+        external
+        whenNotPaused
+    {
         if (to == address(0)) revert ZeroAddress();
         if (to == from) revert SelfTip();
-        if (msg.value == 0) revert ZeroAmount();
-        if (deadline < block.timestamp) revert TipExpired(from, id, deadline);
+        if (amount == 0) revert ZeroAmount();
+        if (deadline <= block.timestamp) revert TipExpired(from, id, deadline);
 
         Tip storage record = _tips[from][id];
         if (record.to != address(0)) revert TipUsed(from, id);
 
         record.to = to;
         record.givenAt = uint64(block.timestamp);
-        record.amount = msg.value;
+        record.amount = amount;
 
-        emit Tipped(from, id, to, msg.value);
-        Address.sendValue(payable(to), msg.value);
+        emit Tipped(from, id, to, amount);
+        diamonds.receiveWithAuthorization(from, address(this), amount, 0, deadline, nonceOf(id, to), signature);
+        diamonds.safeTransfer(to, amount);
     }
 
     /// @notice Stops new gifts.
@@ -103,6 +123,11 @@ contract ArcadeTips is AccessControlDefaultAdminRules, Pausable {
     function tipOf(address from, bytes32 id) external view returns (address to, uint256 amount, uint64 givenAt) {
         Tip storage record = _tips[from][id];
         return (record.to, record.amount, record.givenAt);
+    }
+
+    /// @notice The nonce a giver signs their payment with: what binds it to this gift and this player.
+    function nonceOf(bytes32 id, address to) public pure returns (bytes32) {
+        return keccak256(abi.encode(id, to));
     }
 
     function _acceptDefaultAdminTransfer() internal override {

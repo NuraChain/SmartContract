@@ -11,6 +11,13 @@ import univ3Module from "../../ignition/modules/univ3.ts";
 
 const { ethers, ignition } = await network.getOrCreate();
 
+/** ArcadeDiamonds, deployed by its own module first, whose address the vault, the shop, the gifts and the markets are given. */
+async function deployDiamonds() {
+  const { diamonds } = await ignition.deploy(bazicheDiamondsModule);
+
+  return diamonds.getAddress();
+}
+
 /**
  * Deployment smoke tests: every Ignition module is actually deployed to the in-process
  * chain and the result inspected.
@@ -114,14 +121,15 @@ describe("ignition modules", () => {
   });
 
   describe("baziche", () => {
-    it("deploys the vault with a 5% fee, a fifth of it to referrers, a 1,000 NURA ceiling, three days to reclaim and the deployer as referee", async () => {
+    it("deploys the vault with a 5% fee, a 1,000 Diamonds ceiling, three days to reclaim and the deployer as referee", async () => {
       const [deployer] = await ethers.getSigners();
-      const deployed = await ignition.deploy(bazicheModule);
+      const diamonds = await deployDiamonds();
+      const deployed = await ignition.deploy(bazicheModule, { parameters: { baziche: { diamonds } } });
       const { vault } = deployed;
 
       expect(Object.keys(deployed)).to.deep.equal(["vault"]);
+      expect(await vault.diamonds()).to.equal(diamonds);
       expect(await vault.fee()).to.equal(500n);
-      expect(await vault.referralShare()).to.equal(2_000n);
       expect(await vault.maxStake()).to.equal(1_000n * 10n ** 18n);
       expect(await vault.reclaimAfter()).to.equal(3n * 24n * 3600n);
       expect(await vault.hasRole(await vault.DEFAULT_ADMIN_ROLE(), deployer.address)).to.equal(true);
@@ -129,23 +137,24 @@ describe("ignition modules", () => {
       expect(await vault.hasRole(await vault.REFEREE_ROLE(), deployer.address)).to.equal(true);
     });
 
-    it("carries the vault's admin, referee, fee, referral share, ceiling and reclaim delay through to the constructor", async () => {
+    it("carries the vault's Diamonds, admin, referee, fee, ceiling and reclaim delay through to the constructor", async () => {
       const [deployer, admin, referee] = await ethers.getSigners();
+      const diamonds = await deployDiamonds();
       const { vault } = await ignition.deploy(bazicheModule, {
         parameters: {
           baziche: {
+            diamonds,
             admin: admin.address,
             referee: referee.address,
             fee: 250,
-            referralShare: 7_500,
             maxStake: 50n * 10n ** 18n,
             reclaimAfter: 24 * 3600,
           },
         },
       });
 
+      expect(await vault.diamonds()).to.equal(diamonds);
       expect(await vault.fee()).to.equal(250n);
-      expect(await vault.referralShare()).to.equal(7_500n);
       expect(await vault.maxStake()).to.equal(50n * 10n ** 18n);
       expect(await vault.reclaimAfter()).to.equal(24n * 3600n);
       expect(await vault.hasRole(await vault.DEFAULT_ADMIN_ROLE(), admin.address)).to.equal(true);
@@ -158,10 +167,12 @@ describe("ignition modules", () => {
   describe("bazicheshop", () => {
     it("deploys the shop alone, with a tenth of a sale to inviters and the deployer as admin and seller", async () => {
       const [deployer] = await ethers.getSigners();
-      const deployed = await ignition.deploy(bazicheShopModule);
+      const diamonds = await deployDiamonds();
+      const deployed = await ignition.deploy(bazicheShopModule, { parameters: { bazicheshop: { diamonds } } });
       const { shop } = deployed;
 
       expect(Object.keys(deployed)).to.deep.equal(["shop"]);
+      expect(await shop.diamonds()).to.equal(diamonds);
       expect(await shop.referralBps()).to.equal(1_000n);
       expect(await shop.seller()).to.equal(deployer.address);
       expect(await shop.hasRole(await shop.DEFAULT_ADMIN_ROLE(), deployer.address)).to.equal(true);
@@ -169,12 +180,14 @@ describe("ignition modules", () => {
       expect(await shop.hasRole(await shop.SELLER_ROLE(), deployer.address)).to.equal(true);
     });
 
-    it("carries the admin, the seller and the inviters' share through to the constructor", async () => {
+    it("carries the Diamonds, the admin, the seller and the inviters' share through to the constructor", async () => {
       const [deployer, admin, seller] = await ethers.getSigners();
+      const diamonds = await deployDiamonds();
       const { shop } = await ignition.deploy(bazicheShopModule, {
-        parameters: { bazicheshop: { admin: admin.address, seller: seller.address, referralBps: 3_000 } },
+        parameters: { bazicheshop: { diamonds, admin: admin.address, seller: seller.address, referralBps: 3_000 } },
       });
 
+      expect(await shop.diamonds()).to.equal(diamonds);
       expect(await shop.referralBps()).to.equal(3_000n);
       expect(await shop.seller()).to.equal(seller.address);
       expect(await shop.hasRole(await shop.DEFAULT_ADMIN_ROLE(), admin.address)).to.equal(true);
@@ -187,18 +200,22 @@ describe("ignition modules", () => {
   describe("bazichetips", () => {
     it("deploys the gifts' contract alone, with the deployer as its owner", async () => {
       const [deployer] = await ethers.getSigners();
-      const deployed = await ignition.deploy(bazicheTipsModule);
+      const diamonds = await deployDiamonds();
+      const deployed = await ignition.deploy(bazicheTipsModule, { parameters: { bazichetips: { diamonds } } });
       const { tips } = deployed;
 
       expect(Object.keys(deployed)).to.deep.equal(["tips"]);
+      expect(await tips.diamonds()).to.equal(diamonds);
       expect(await tips.defaultAdmin()).to.equal(deployer.address);
       expect(await tips.hasRole(await tips.PAUSER_ROLE(), deployer.address)).to.equal(true);
     });
 
-    it("carries the owner through to the constructor", async () => {
+    it("carries the Diamonds and the owner through to the constructor", async () => {
       const [deployer, admin] = await ethers.getSigners();
-      const { tips } = await ignition.deploy(bazicheTipsModule, { parameters: { bazichetips: { admin: admin.address } } });
+      const diamonds = await deployDiamonds();
+      const { tips } = await ignition.deploy(bazicheTipsModule, { parameters: { bazichetips: { diamonds, admin: admin.address } } });
 
+      expect(await tips.diamonds()).to.equal(diamonds);
       expect(await tips.defaultAdmin()).to.equal(admin.address);
       expect(await tips.hasRole(await tips.PAUSER_ROLE(), admin.address)).to.equal(true);
       expect(await tips.hasRole(await tips.PAUSER_ROLE(), deployer.address)).to.equal(false);
@@ -208,10 +225,12 @@ describe("ignition modules", () => {
   describe("bazichemarkets", () => {
     it("deploys the markets alone, with the deployer as their owner and operator", async () => {
       const [deployer] = await ethers.getSigners();
-      const deployed = await ignition.deploy(bazicheMarketsModule);
+      const diamonds = await deployDiamonds();
+      const deployed = await ignition.deploy(bazicheMarketsModule, { parameters: { bazichemarkets: { diamonds } } });
       const { markets } = deployed;
 
       expect(Object.keys(deployed)).to.deep.equal(["markets"]);
+      expect(await markets.diamonds()).to.equal(diamonds);
       expect(await markets.defaultAdmin()).to.equal(deployer.address);
       expect(await markets.operator()).to.equal(deployer.address);
       expect(await markets.disputeWindow()).to.equal(900n);
@@ -219,12 +238,14 @@ describe("ignition modules", () => {
       expect(await markets.hasRole(await markets.OPERATOR_ROLE(), deployer.address)).to.equal(true);
     });
 
-    it("carries the owner, the operator and the dispute window through to the constructor", async () => {
+    it("carries the Diamonds, the owner, the operator and the dispute window through to the constructor", async () => {
       const [deployer, admin, operator] = await ethers.getSigners();
+      const diamonds = await deployDiamonds();
       const { markets } = await ignition.deploy(bazicheMarketsModule, {
-        parameters: { bazichemarkets: { admin: admin.address, operator: operator.address, disputeWindow: 0 } },
+        parameters: { bazichemarkets: { diamonds, admin: admin.address, operator: operator.address, disputeWindow: 0 } },
       });
 
+      expect(await markets.diamonds()).to.equal(diamonds);
       expect(await markets.defaultAdmin()).to.equal(admin.address);
       expect(await markets.operator()).to.equal(operator.address);
       expect(await markets.disputeWindow()).to.equal(0n);
@@ -256,6 +277,21 @@ describe("ignition modules", () => {
       await expect(diamonds.mint(deployer.address, 1n))
         .to.be.revertedWithCustomError(diamonds, "OwnableUnauthorizedAccount")
         .withArgs(deployer.address);
+    });
+
+    it("has to be deployed first: the four that take its address deploy nothing without one", async () => {
+      for (const [name, module] of Object.entries({
+        baziche: bazicheModule,
+        bazicheshop: bazicheShopModule,
+        bazichetips: bazicheTipsModule,
+        bazichemarkets: bazicheMarketsModule,
+      })) {
+        const failure = await ignition.deploy(module as typeof bazicheTipsModule).then(
+          () => undefined,
+          (error: unknown) => String(error),
+        );
+        expect(failure, name).to.match(/parameter 'diamonds'/i);
+      }
     });
   });
 });

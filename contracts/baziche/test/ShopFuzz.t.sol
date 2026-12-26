@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
+import {ArcadeDiamonds} from "../ArcadeDiamonds.sol";
 import {ArcadeShop} from "../ArcadeShop.sol";
+import {Payments} from "./Payments.sol";
 
 /**
  * Property tests for ArcadeShop, run by `npx hardhat test solidity`.
  *
  * test/ArcadeShop.test.ts pins the behaviour at chosen inputs. These say the same things for
- * inputs nobody chose: whatever the price and the inviters' share, a sale splits its price
- * between revenue and the inviter to the wei; a refund gives the whole price back and the shop
- * still holds every wei it owes; a quote signed by anybody but the seller, or paid with anything
- * but its price, is refused.
+ * inputs nobody chose: whatever the price and the inviters' share, and whoever sends it, a sale
+ * takes its price from its buyer and splits it between revenue and the inviter to the wei; a
+ * refund gives the whole price back and the shop still holds every wei it owes; a quote signed by
+ * anybody but the seller, or paid with a payment of anything but its price, or one another key
+ * signed, is refused.
  *
  * @dev Cheatcodes are reached through the hevm address directly rather than through
  *      forge-std, which this repo does not depend on. Hardhat 3 runs these natively.
@@ -18,7 +21,6 @@ import {ArcadeShop} from "../ArcadeShop.sol";
 interface Vm {
     function addr(uint256 privateKey) external pure returns (address);
     function sign(uint256 privateKey, bytes32 digest) external pure returns (uint8 v, bytes32 r, bytes32 s);
-    function deal(address who, uint256 newBalance) external;
     function prank(address sender) external;
     function expectRevert(bytes calldata revertData) external;
 }
@@ -33,11 +35,13 @@ contract ShopFuzzTest {
     uint256 private constant BPS = 10_000;
     uint256 private constant CURVE_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141;
 
+    ArcadeDiamonds private diamonds;
     ArcadeShop private shop;
     address private buyer;
 
     function setUp() public {
-        shop = new ArcadeShop(ADMIN, vm.addr(SELLER_KEY), 1_000);
+        diamonds = new ArcadeDiamonds(address(this));
+        shop = new ArcadeShop(diamonds, ADMIN, vm.addr(SELLER_KEY), 1_000);
         buyer = vm.addr(BUYER_KEY);
     }
 
@@ -61,11 +65,16 @@ contract ShopFuzzTest {
         return abi.encodePacked(r, s, v);
     }
 
+    /// @dev A payment of `value` for `quote`, signed with `key`: its price and its buyer's own key
+    ///      unless a test says otherwise.
+    function _pay(uint256 key, ArcadeShop.Quote memory quote, uint256 value) private view returns (bytes memory) {
+        return Payments.sign(diamonds, key, quote.buyer, address(shop), value, quote.deadline, shop.quoteDigest(quote));
+    }
+
+    /// @dev Sent by this contract, which is neither the buyer nor the seller.
     function _buy(ArcadeShop.Quote memory quote) private {
-        bytes memory signature = _sign(SELLER_KEY, quote);
-        vm.deal(buyer, quote.price);
-        vm.prank(buyer);
-        shop.buy{value: quote.price}(quote, signature);
+        diamonds.mint(quote.buyer, quote.price);
+        shop.buy(quote, _sign(SELLER_KEY, quote), _pay(BUYER_KEY, quote, quote.price));
     }
 
     function _setShare(uint16 bps) private {
@@ -77,11 +86,12 @@ contract ShopFuzzTest {
     // Properties
     // -------------------------------------------------------------------------------
 
-    function testFuzz_aSaleSplitsItsPriceToTheWei(uint128 priceSeed, uint16 shareSeed, bool invited) public {
+    function testFuzz_aSaleSplitsItsPriceToTheWei(uint128 priceSeed, uint16 shareSeed, bool invited, uint96 changeSeed) public {
         uint256 price = 1 + (uint256(priceSeed) % 1e30);
         uint16 bps = uint16(uint256(shareSeed) % 3_001);
         address referrer = invited ? INVITER : address(0);
         _setShare(bps);
+        diamonds.mint(buyer, changeSeed);
 
         _buy(_quote(keccak256("split"), price, referrer));
 
@@ -89,8 +99,8 @@ contract ShopFuzzTest {
         assert(shop.earnings(INVITER) == cut);
         assert(shop.revenue() == price - cut);
         assert(shop.revenue() + shop.totalEarnings() == price);
-        assert(address(shop).balance == price);
-        assert(buyer.balance == 0);
+        assert(diamonds.balanceOf(address(shop)) == price);
+        assert(diamonds.balanceOf(buyer) == changeSeed);
     }
 
     function testFuzz_aRefundGivesTheWholePriceBack(uint128 priceSeed, uint16 shareSeed, bool claimedFirst) public {
@@ -104,19 +114,22 @@ contract ShopFuzzTest {
         if (claimedFirst && cut != 0) {
             vm.prank(INVITER);
             shop.claim();
+            assert(diamonds.balanceOf(INVITER) == cut);
             // What the inviter took out has to come back in before the buyer can be paid whole.
-            vm.deal(ADMIN, cut);
+            diamonds.mint(ADMIN, cut);
             vm.prank(ADMIN);
-            shop.fund{value: cut}();
+            diamonds.approve(address(shop), cut);
+            vm.prank(ADMIN);
+            shop.fund(cut);
         }
 
         vm.prank(ADMIN);
         shop.refund(order);
 
-        assert(buyer.balance == price);
+        assert(diamonds.balanceOf(buyer) == price);
         assert(shop.earnings(INVITER) == 0);
         assert(shop.revenue() == 0);
-        assert(address(shop).balance == shop.revenue() + shop.totalEarnings());
+        assert(diamonds.balanceOf(address(shop)) == shop.revenue() + shop.totalEarnings());
         (,, bool refunded,,,) = shop.saleOf(order);
         assert(refunded);
     }
@@ -126,23 +139,56 @@ contract ShopFuzzTest {
         if (key == SELLER_KEY) key += 1;
         ArcadeShop.Quote memory quote = _quote(keccak256("forged"), 1 ether, address(0));
         bytes memory signature = _sign(key, quote);
-        vm.deal(buyer, 1 ether);
+        bytes memory payment = _pay(BUYER_KEY, quote, 1 ether);
+        diamonds.mint(buyer, 1 ether);
 
         vm.expectRevert(abi.encodeWithSelector(ArcadeShop.InvalidSignature.selector, quote.order));
-        vm.prank(buyer);
-        shop.buy{value: 1 ether}(quote, signature);
+        shop.buy(quote, signature, payment);
     }
 
-    function testFuzz_anyAmountButThePriceIsRefused(uint128 priceSeed, uint128 sentSeed) public {
+    function testFuzz_aPaymentSignedByAnybodyButTheBuyerIsRefused(uint256 keySeed) public {
+        uint256 key = 1 + (keySeed % (CURVE_ORDER - 1));
+        if (key == BUYER_KEY) key += 1;
+        ArcadeShop.Quote memory quote = _quote(keccak256("somebody else's money"), 1 ether, address(0));
+        bytes memory signature = _sign(SELLER_KEY, quote);
+        bytes memory payment = _pay(key, quote, 1 ether);
+        diamonds.mint(buyer, 1 ether);
+
+        vm.expectRevert(abi.encodeWithSelector(ArcadeDiamonds.InvalidAuthorization.selector, buyer));
+        shop.buy(quote, signature, payment);
+
+        assert(diamonds.balanceOf(buyer) == 1 ether);
+        assert(shop.revenue() == 0);
+    }
+
+    function testFuzz_aPaymentOfAnyAmountButThePriceIsRefused(uint128 priceSeed, uint128 paidSeed) public {
         uint256 price = 1 + (uint256(priceSeed) % 1e30);
-        uint256 sent = uint256(sentSeed) % 1e30;
-        if (sent == price) sent += 1;
+        uint256 paid = uint256(paidSeed) % 1e30;
+        if (paid == price) paid += 1;
         ArcadeShop.Quote memory quote = _quote(keccak256("wrong amount"), price, address(0));
         bytes memory signature = _sign(SELLER_KEY, quote);
-        vm.deal(buyer, sent);
+        bytes memory payment = _pay(BUYER_KEY, quote, paid);
+        diamonds.mint(buyer, price + paid);
 
-        vm.expectRevert(abi.encodeWithSelector(ArcadeShop.WrongPrice.selector, quote.order, price, sent));
-        vm.prank(buyer);
-        shop.buy{value: sent}(quote, signature);
+        vm.expectRevert(abi.encodeWithSelector(ArcadeDiamonds.InvalidAuthorization.selector, buyer));
+        shop.buy(quote, signature, payment);
+
+        assert(diamonds.balanceOf(buyer) == price + paid);
+    }
+
+    function testFuzz_aPaymentIsGoodForItsOwnOrderAlone(bytes32 order, bytes32 other, uint128 priceSeed) public {
+        if (order == other) other = keccak256(abi.encode(order));
+        uint256 price = 1 + (uint256(priceSeed) % 1e30);
+        ArcadeShop.Quote memory first = _quote(order, price, address(0));
+        ArcadeShop.Quote memory second = _quote(other, price, address(0));
+        bytes memory signature = _sign(SELLER_KEY, second);
+        bytes memory payment = _pay(BUYER_KEY, first, price);
+        diamonds.mint(buyer, price * 2);
+
+        vm.expectRevert(abi.encodeWithSelector(ArcadeDiamonds.InvalidAuthorization.selector, buyer));
+        shop.buy(second, signature, payment);
+
+        shop.buy(first, _sign(SELLER_KEY, first), payment);
+        assert(diamonds.balanceOf(buyer) == price);
     }
 }

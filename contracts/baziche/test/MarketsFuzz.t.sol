@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
+import {ArcadeDiamonds} from "../ArcadeDiamonds.sol";
 import {ArcadeMarkets} from "../ArcadeMarkets.sol";
+import {Payments} from "./Payments.sol";
 
 /**
  * Property tests for ArcadeMarkets, run by `npx hardhat test solidity`.
  *
  * test/ArcadeMarkets.test.ts pins the behaviour at chosen inputs. These say the same things for
- * inputs nobody chose: whatever the stakes and the fee, the backers of the outcome that happened
- * share the pool less the fee to the wei, each paid at least its share and the last the exact
- * remainder; a market that refunds gives every stake back whole; a ticket signed by anybody but the
- * operator, or placed with anything but its amount, is refused.
+ * inputs nobody chose: whatever the stakes and the fee, and whoever sends it, the backers of the
+ * outcome that happened share the pool less the fee to the wei, each paid at least its share and
+ * the last the exact remainder; a market that refunds gives every stake back whole; a ticket signed
+ * by anybody but the operator, or placed with a payment of anything but its amount, or one another
+ * key signed, or one signed for another ticket, is refused.
  *
  * @dev Cheatcodes are reached through the hevm address directly rather than through
  *      forge-std, which this repo does not depend on. Hardhat 3 runs these natively.
@@ -18,7 +21,6 @@ import {ArcadeMarkets} from "../ArcadeMarkets.sol";
 interface Vm {
     function addr(uint256 privateKey) external pure returns (address);
     function sign(uint256 privateKey, bytes32 digest) external pure returns (uint8 v, bytes32 r, bytes32 s);
-    function deal(address who, uint256 newBalance) external;
     function prank(address sender) external;
     function warp(uint256 newTimestamp) external;
     function expectRevert(bytes calldata revertData) external;
@@ -33,12 +35,14 @@ contract MarketsFuzzTest {
     uint256 private constant BPS = 10_000;
     uint256 private constant CURVE_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141;
 
+    ArcadeDiamonds private diamonds;
     ArcadeMarkets private markets;
     address private operator;
 
     function setUp() public {
         operator = vm.addr(OPERATOR_KEY);
-        markets = new ArcadeMarkets(ADMIN, operator, 0);
+        diamonds = new ArcadeDiamonds(address(this));
+        markets = new ArcadeMarkets(diamonds, ADMIN, operator, 0);
     }
 
     // -------------------------------------------------------------------------------
@@ -85,24 +89,30 @@ contract MarketsFuzzTest {
         return abi.encodePacked(r, s, v);
     }
 
+    /// @dev A payment of `value` for `ticket`, signed with `key`: its amount and its bettor's own key
+    ///      unless a test says otherwise.
+    function _pay(uint256 key, ArcadeMarkets.Ticket memory ticket, uint256 value) private view returns (bytes memory) {
+        return Payments.sign(
+            diamonds, key, ticket.bettor, address(markets), value, ticket.deadline, markets.ticketDigest(ticket)
+        );
+    }
+
+    /// @dev Sent by this contract, which is neither the bettor nor the operator.
     function _place(ArcadeMarkets.Terms memory terms, uint256 who, uint8 outcome, uint256 amount) private returns (bytes32) {
         ArcadeMarkets.Ticket memory ticket = _ticket(terms, who, outcome, amount);
-        bytes memory signature = _sign(OPERATOR_KEY, ticket);
-        address bettor = _bettor(who);
-        vm.deal(bettor, amount);
-        vm.prank(bettor);
-        markets.place{value: amount}(terms, ticket, signature);
+        diamonds.mint(ticket.bettor, amount);
+        markets.place(terms, ticket, _sign(OPERATOR_KEY, ticket), _pay(BETTOR_KEY + who, ticket, amount));
         return ticket.id;
     }
 
+    /// @dev Sent by this contract too: what it pays is the bettor's all the same.
     function _claim(uint256 who, bytes32 ticket) private returns (uint256 paid) {
         bytes32[] memory tickets = new bytes32[](1);
         tickets[0] = ticket;
         address bettor = _bettor(who);
-        uint256 before = bettor.balance;
-        vm.prank(bettor);
+        uint256 before = diamonds.balanceOf(bettor);
         markets.claim(tickets);
-        paid = bettor.balance - before;
+        paid = diamonds.balanceOf(bettor) - before;
     }
 
     // -------------------------------------------------------------------------------
@@ -140,7 +150,7 @@ contract MarketsFuzzTest {
         assert(paidFirst + paidSecond == left);
         assert(markets.fees() == fee);
         assert(markets.owed() == 0);
-        assert(address(markets).balance == fee);
+        assert(diamonds.balanceOf(address(markets)) == fee);
     }
 
     function testFuzz_aMarketThatRefundsGivesEveryStakeBack(uint64[4] memory stakeSeeds, uint8 how, uint16 feeSeed) public {
@@ -171,7 +181,7 @@ contract MarketsFuzzTest {
         }
         assert(markets.fees() == 0);
         assert(markets.owed() == 0);
-        assert(address(markets).balance == 0);
+        assert(diamonds.balanceOf(address(markets)) == 0);
     }
 
     function testFuzz_aTicketSignedByAnybodyButTheOperatorIsRefused(uint256 keySeed) public {
@@ -180,24 +190,59 @@ contract MarketsFuzzTest {
         ArcadeMarkets.Terms memory terms = _terms(keccak256("forged"), 2, 0);
         ArcadeMarkets.Ticket memory ticket = _ticket(terms, 0, 0, 1 ether);
         bytes memory signature = _sign(key, ticket);
-        vm.deal(ticket.bettor, 1 ether);
+        bytes memory payment = _pay(BETTOR_KEY, ticket, 1 ether);
+        diamonds.mint(ticket.bettor, 1 ether);
 
         vm.expectRevert(abi.encodeWithSelector(ArcadeMarkets.InvalidSignature.selector, ticket.id));
-        vm.prank(ticket.bettor);
-        markets.place{value: 1 ether}(terms, ticket, signature);
+        markets.place(terms, ticket, signature, payment);
     }
 
-    function testFuzz_anyAmountButTheTicketsIsRefused(uint128 amountSeed, uint128 sentSeed) public {
+    function testFuzz_aPaymentSignedByAnybodyButTheBettorIsRefused(uint256 keySeed) public {
+        uint256 key = 1 + (keySeed % (CURVE_ORDER - 1));
+        if (key == BETTOR_KEY) key += 1;
+        ArcadeMarkets.Terms memory terms = _terms(keccak256("somebody else's money"), 2, 0);
+        ArcadeMarkets.Ticket memory ticket = _ticket(terms, 0, 0, 1 ether);
+        bytes memory signature = _sign(OPERATOR_KEY, ticket);
+        bytes memory payment = _pay(key, ticket, 1 ether);
+        diamonds.mint(ticket.bettor, 1 ether);
+
+        vm.expectRevert(abi.encodeWithSelector(ArcadeDiamonds.InvalidAuthorization.selector, ticket.bettor));
+        markets.place(terms, ticket, signature, payment);
+
+        assert(diamonds.balanceOf(ticket.bettor) == 1 ether);
+        assert(markets.owed() == 0);
+    }
+
+    function testFuzz_aPaymentOfAnyAmountButTheTicketsIsRefused(uint128 amountSeed, uint128 paidSeed) public {
         uint256 amount = 1 + (uint256(amountSeed) % 1e30);
-        uint256 sent = uint256(sentSeed) % 1e30;
-        if (sent == amount) sent += 1;
+        uint256 paid = uint256(paidSeed) % 1e30;
+        if (paid == amount) paid += 1;
         ArcadeMarkets.Terms memory terms = _terms(keccak256("wrong amount"), 2, 0);
         ArcadeMarkets.Ticket memory ticket = _ticket(terms, 0, 0, amount);
         bytes memory signature = _sign(OPERATOR_KEY, ticket);
-        vm.deal(ticket.bettor, sent);
+        bytes memory payment = _pay(BETTOR_KEY, ticket, paid);
+        diamonds.mint(ticket.bettor, amount + paid);
 
-        vm.expectRevert(abi.encodeWithSelector(ArcadeMarkets.WrongAmount.selector, ticket.id, amount, sent));
-        vm.prank(ticket.bettor);
-        markets.place{value: sent}(terms, ticket, signature);
+        vm.expectRevert(abi.encodeWithSelector(ArcadeDiamonds.InvalidAuthorization.selector, ticket.bettor));
+        markets.place(terms, ticket, signature, payment);
+
+        assert(diamonds.balanceOf(ticket.bettor) == amount + paid);
+    }
+
+    function testFuzz_aPaymentIsGoodForItsOwnTicketAlone(uint128 amountSeed, bytes32 otherId, bool otherOutcome) public {
+        uint256 amount = 1 + (uint256(amountSeed) % 1e30);
+        ArcadeMarkets.Terms memory terms = _terms(keccak256("another ticket"), 2, 0);
+        ArcadeMarkets.Ticket memory first = _ticket(terms, 0, 0, amount);
+        ArcadeMarkets.Ticket memory second = _ticket(terms, 0, otherOutcome ? 1 : 0, amount);
+        if (!otherOutcome) second.id = otherId == first.id ? keccak256("other") : otherId;
+        bytes memory signature = _sign(OPERATOR_KEY, second);
+        bytes memory payment = _pay(BETTOR_KEY, first, amount);
+        diamonds.mint(first.bettor, amount * 2);
+
+        vm.expectRevert(abi.encodeWithSelector(ArcadeDiamonds.InvalidAuthorization.selector, first.bettor));
+        markets.place(terms, second, signature, payment);
+
+        markets.place(terms, first, _sign(OPERATOR_KEY, first), payment);
+        assert(diamonds.balanceOf(first.bettor) == amount);
     }
 }

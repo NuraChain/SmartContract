@@ -1,6 +1,7 @@
 import { expect } from "chai";
-import type { FunctionFragment } from "ethers";
 import hre, { network } from "hardhat";
+
+import { cancelPayment, signPayment } from "./diamonds.ts";
 
 const { ethers, networkHelpers } = await network.getOrCreate();
 const { loadFixture } = networkHelpers;
@@ -9,10 +10,9 @@ const { loadFixture } = networkHelpers;
 const measuring = hre.globalOptions.coverage !== true;
 
 const FEE = 500;
-const REFERRAL = 2_000;
 const MAX_STAKE = ethers.parseEther("1000");
 const RECLAIM_AFTER = 3n * 24n * 3600n;
-const DEPOSIT = ethers.parseEther("100");
+const PURSE = ethers.parseEther("100");
 const STAKE = ethers.parseEther("10");
 
 const coder = ethers.AbiCoder.defaultAbiCoder();
@@ -37,14 +37,22 @@ const idOf = (label: string) => ethers.id(`game:${label}`);
 type Signer = Awaited<ReturnType<typeof ethers.getSigners>>[number];
 type Vault = Awaited<ReturnType<typeof deploy>>["vault"];
 
-type Terms = {
-  game?: string;
-  amount?: bigint;
-  feeBps?: number;
-  commit?: string;
-  nonce?: string;
-  deadline?: bigint;
+type Stake = {
+  player: string;
+  game: string;
+  amount: bigint;
+  feeBps: number;
+  commit: string;
+  nonce: string;
+  deadline: bigint;
 };
+
+type Terms = Partial<Stake>;
+
+type Domain = { name: string; version: string; chainId: bigint; verifyingContract: string };
+
+/** What a test changes in the payment itself, when it is not the one its stake asks for. */
+type Paid = { to?: string; value?: bigint; validAfter?: bigint; domain?: Domain };
 
 // Fixtures must be named module-scope functions: loadFixture keys its snapshot on the
 // function reference, so an inline arrow would re-run the setup every time instead of
@@ -53,30 +61,21 @@ type Terms = {
 async function deploy() {
   const [admin, referee, outsider, ...rest] = await ethers.getSigners();
   const players = rest.slice(0, 9);
+  const diamonds = await ethers.deployContract("ArcadeDiamonds", [admin.address], admin);
   const vault = await ethers.deployContract(
     "ArcadeVault",
-    [admin.address, referee.address, FEE, REFERRAL, MAX_STAKE, RECLAIM_AFTER],
+    [await diamonds.getAddress(), admin.address, referee.address, FEE, MAX_STAKE, RECLAIM_AFTER],
     admin,
   );
 
-  return { vault, admin, referee, outsider, players };
+  return { diamonds, vault, admin, referee, outsider, players };
 }
 
-/** Every player holds DEPOSIT in the vault. */
+/** Every player holds PURSE Diamonds in their own wallet. */
 async function deployFunded() {
   const ctx = await deploy();
   for (const player of ctx.players) {
-    await ctx.vault.connect(player)["deposit()"]({ value: DEPOSIT });
-  }
-  return ctx;
-}
-
-/** Every player holds DEPOSIT, and every one but the last was brought in by `outsider`. */
-async function deployReferred() {
-  const ctx = await deploy();
-  for (const [i, player] of ctx.players.entries()) {
-    const referrer = i < ctx.players.length - 1 ? ctx.outsider.address : ethers.ZeroAddress;
-    await ctx.vault.connect(player)["deposit(address)"](referrer, { value: DEPOSIT });
+    await ctx.diamonds.mint(player.address, PURSE);
   }
   return ctx;
 }
@@ -86,7 +85,7 @@ async function soon() {
   return BigInt(block!.timestamp) + 1800n;
 }
 
-async function domainOf(vault: Vault, chainId?: bigint) {
+async function domainOf(vault: Vault, chainId?: bigint): Promise<Domain> {
   return {
     name: "ArcadeVault",
     version: "1",
@@ -95,29 +94,55 @@ async function domainOf(vault: Vault, chainId?: bigint) {
   };
 }
 
-/** One player's signed stake for the seat named `label`, the way Arcade's browser asks a wallet for it. */
-async function seatOf(vault: Vault, player: Signer, label: string, terms: Terms = {}) {
-  const value = {
-    player: player.address,
-    game: terms.game ?? "ludo",
-    amount: terms.amount ?? STAKE,
-    feeBps: terms.feeBps ?? FEE,
-    commit: terms.commit ?? commitOf(secretFor(label)),
-    nonce: terms.nonce ?? ethers.id(`nonce:${label}`),
-    deadline: terms.deadline ?? (await soon()),
-  };
-  const signature = await player.signTypedData(await domainOf(vault), STAKE_TYPES, value);
+type Ctx = Awaited<ReturnType<typeof deploy>>;
 
-  return { player: value.player, commit: value.commit, nonce: value.nonce, deadline: value.deadline, signature };
+/** The stake of the seat named `label`, on the terms Arcade asks for unless a test says otherwise. */
+async function stakeOf(player: string, label: string, terms: Terms = {}): Promise<Stake> {
+  return {
+    player,
+    game: "ludo",
+    amount: STAKE,
+    feeBps: FEE,
+    commit: commitOf(secretFor(label)),
+    nonce: ethers.id(`nonce:${label}`),
+    deadline: await soon(),
+    ...terms,
+  };
 }
 
-type Ctx = Awaited<ReturnType<typeof deploy>>;
+/** `by`'s signature over the payment for one stake: its amount, to the vault, until its deadline, with its digest as the nonce. */
+async function payFor(ctx: Ctx, by: Signer, stake: Stake, paid: Paid = {}) {
+  return signPayment(ctx.diamonds, by, {
+    from: stake.player,
+    to: paid.to ?? (await ctx.vault.getAddress()),
+    value: paid.value ?? stake.amount,
+    validAfter: paid.validAfter,
+    validBefore: stake.deadline,
+    nonce: ethers.TypedDataEncoder.hash(paid.domain ?? (await domainOf(ctx.vault)), STAKE_TYPES, stake),
+  });
+}
+
+/** One seat as `open` receives it: a stake and the signature that pays it. */
+const seated = (stake: Stake, signature: string) => ({
+  player: stake.player,
+  commit: stake.commit,
+  nonce: stake.nonce,
+  deadline: stake.deadline,
+  signature,
+});
+
+/** One player's signed stake for the seat named `label`, the way Arcade's browser asks a wallet for it. */
+async function seatOf(ctx: Ctx, player: Signer, label: string, terms: Terms = {}) {
+  const stake = await stakeOf(player.address, label, terms);
+
+  return seated(stake, await payFor(ctx, player, stake));
+}
 
 /** Opens a game of the first `count` players, every one signing the same terms. */
 async function openGame(ctx: Ctx, label: string, count: number, terms: Terms = {}) {
   const seats = [];
   for (let i = 0; i < count; i++) {
-    seats.push(await seatOf(ctx.vault, ctx.players[i], `${label}:${i}`, terms));
+    seats.push(await seatOf(ctx, ctx.players[i], `${label}:${i}`, terms));
   }
 
   const id = idOf(label);
@@ -126,16 +151,12 @@ async function openGame(ctx: Ctx, label: string, count: number, terms: Terms = {
   return { id, seats, secrets: seats.map((_, i) => secretFor(`${label}:${i}`)) };
 }
 
-async function gasCostOf(tx: { wait(): Promise<{ gasUsed: bigint; gasPrice: bigint } | null> }) {
-  const receipt = await tx.wait();
-  return receipt!.gasUsed * receipt!.gasPrice;
-}
-
 describe("ArcadeVault", () => {
   describe("deployment", () => {
-    it("stores the fee, the ceiling, the reclaim delay and the roles", async () => {
-      const { vault, admin, referee } = await loadFixture(deploy);
+    it("stores the Diamonds, the fee, the ceiling, the reclaim delay and the roles", async () => {
+      const { diamonds, vault, admin, referee } = await loadFixture(deploy);
 
+      expect(await vault.diamonds()).to.equal(await diamonds.getAddress());
       expect(await vault.fee()).to.equal(BigInt(FEE));
       expect(await vault.maxStake()).to.equal(MAX_STAKE);
       expect(await vault.reclaimAfter()).to.equal(RECLAIM_AFTER);
@@ -149,129 +170,77 @@ describe("ArcadeVault", () => {
       expect(await vault.solvent()).to.equal(true);
     });
 
-    it("refuses a zero admin or referee, a fee under 1% or over 15%, a referral share under 1% or over 75% of the fee, a zero ceiling and a reclaim delay out of bounds", async () => {
-      const { admin, referee } = await loadFixture(deploy);
+    it("refuses no Diamonds, a zero admin or referee, a fee under 1% or over 15%, a zero ceiling and a reclaim delay out of bounds", async () => {
+      const { diamonds, admin, referee } = await loadFixture(deploy);
       const factory = await ethers.getContractFactory("ArcadeVault");
       const day = 24n * 3600n;
+      const token = await diamonds.getAddress();
 
-      await expect(factory.deploy(ethers.ZeroAddress, referee.address, FEE, REFERRAL, MAX_STAKE, RECLAIM_AFTER))
+      await expect(factory.deploy(ethers.ZeroAddress, admin.address, referee.address, FEE, MAX_STAKE, RECLAIM_AFTER))
+        .to.be.revertedWithCustomError(factory, "ZeroAddress");
+      await expect(factory.deploy(token, ethers.ZeroAddress, referee.address, FEE, MAX_STAKE, RECLAIM_AFTER))
         .to.be.revertedWithCustomError(factory, "AccessControlInvalidDefaultAdmin")
         .withArgs(ethers.ZeroAddress);
-      await expect(factory.deploy(admin.address, ethers.ZeroAddress, FEE, REFERRAL, MAX_STAKE, RECLAIM_AFTER))
+      await expect(factory.deploy(token, admin.address, ethers.ZeroAddress, FEE, MAX_STAKE, RECLAIM_AFTER))
         .to.be.revertedWithCustomError(factory, "ZeroAddress");
-      await expect(factory.deploy(admin.address, referee.address, 1501, REFERRAL, MAX_STAKE, RECLAIM_AFTER))
+      await expect(factory.deploy(token, admin.address, referee.address, 1501, MAX_STAKE, RECLAIM_AFTER))
         .to.be.revertedWithCustomError(factory, "FeeOutOfRange")
         .withArgs(1501);
-      await expect(factory.deploy(admin.address, referee.address, 99, REFERRAL, MAX_STAKE, RECLAIM_AFTER))
+      await expect(factory.deploy(token, admin.address, referee.address, 99, MAX_STAKE, RECLAIM_AFTER))
         .to.be.revertedWithCustomError(factory, "FeeOutOfRange")
         .withArgs(99);
-      await expect(factory.deploy(admin.address, referee.address, FEE, REFERRAL, 0n, RECLAIM_AFTER))
+      await expect(factory.deploy(token, admin.address, referee.address, FEE, 0n, RECLAIM_AFTER))
         .to.be.revertedWithCustomError(factory, "ZeroAmount");
-      await expect(factory.deploy(admin.address, referee.address, FEE, REFERRAL, MAX_STAKE, day - 1n))
+      await expect(factory.deploy(token, admin.address, referee.address, FEE, MAX_STAKE, day - 1n))
         .to.be.revertedWithCustomError(factory, "BadReclaimDelay")
         .withArgs(day - 1n);
-      await expect(factory.deploy(admin.address, referee.address, FEE, REFERRAL, MAX_STAKE, 30n * day + 1n))
+      await expect(factory.deploy(token, admin.address, referee.address, FEE, MAX_STAKE, 30n * day + 1n))
         .to.be.revertedWithCustomError(factory, "BadReclaimDelay")
         .withArgs(30n * day + 1n);
 
-      await expect(factory.deploy(admin.address, referee.address, FEE, 7501, MAX_STAKE, RECLAIM_AFTER))
-        .to.be.revertedWithCustomError(factory, "ReferralShareOutOfRange")
-        .withArgs(7501);
-      await expect(factory.deploy(admin.address, referee.address, FEE, 99, MAX_STAKE, RECLAIM_AFTER))
-        .to.be.revertedWithCustomError(factory, "ReferralShareOutOfRange")
-        .withArgs(99);
-
-      await factory.deploy(admin.address, referee.address, 1500, 7500, 1n, day);
-      await factory.deploy(admin.address, referee.address, 100, 100, MAX_STAKE, 30n * day);
-    });
-  });
-
-  describe("deposits and withdrawals", () => {
-    it("credits a deposit and a plain transfer to the sender", async () => {
-      const { vault, players } = await loadFixture(deploy);
-      const [alice, bob] = players;
-
-      await expect(vault.connect(alice)["deposit()"]({ value: DEPOSIT }))
-        .to.emit(vault, "Deposited")
-        .withArgs(alice.address, DEPOSIT);
-      await expect(bob.sendTransaction({ to: await vault.getAddress(), value: STAKE }))
-        .to.emit(vault, "Deposited")
-        .withArgs(bob.address, STAKE);
-
-      expect(await vault.balanceOf(alice.address)).to.equal(DEPOSIT);
-      expect(await vault.balanceOf(bob.address)).to.equal(STAKE);
-      expect(await vault.totalBalances()).to.equal(DEPOSIT + STAKE);
-      expect(await ethers.provider.getBalance(await vault.getAddress())).to.equal(DEPOSIT + STAKE);
-    });
-
-    it("refuses an empty deposit", async () => {
-      const { vault, players } = await loadFixture(deploy);
-
-      await expect(vault.connect(players[0])["deposit()"]({ value: 0n })).to.be.revertedWithCustomError(vault, "ZeroAmount");
-      await expect(players[0].sendTransaction({ to: await vault.getAddress(), value: 0n }))
-        .to.be.revertedWithCustomError(vault, "ZeroAmount");
-    });
-
-    it("pays a withdrawal to its owner and to nobody else", async () => {
-      const { vault, players } = await loadFixture(deployFunded);
-      const [alice] = players;
-      const before = await ethers.provider.getBalance(alice.address);
-
-      const tx = await vault.connect(alice).withdraw(STAKE);
-      const gasCost = await gasCostOf(tx);
-
-      await expect(tx).to.emit(vault, "Withdrawn").withArgs(alice.address, STAKE);
-      expect(await ethers.provider.getBalance(alice.address)).to.equal(before + STAKE - gasCost);
-      expect(await vault.balanceOf(alice.address)).to.equal(DEPOSIT - STAKE);
-      expect(await vault.totalBalances()).to.equal(DEPOSIT * 9n - STAKE);
-    });
-
-    it("refuses a withdrawal of nothing, or of more than is free", async () => {
-      const ctx = await loadFixture(deployFunded);
-      const { vault, players } = ctx;
-      const [alice, bob] = players;
-
-      await expect(vault.connect(alice).withdraw(0n)).to.be.revertedWithCustomError(vault, "ZeroAmount");
-      await expect(vault.connect(alice).withdraw(DEPOSIT + 1n))
-        .to.be.revertedWithCustomError(vault, "InsufficientBalance")
-        .withArgs(DEPOSIT, DEPOSIT + 1n);
-
-      await openGame(ctx, "free", 2);
-      await expect(vault.connect(bob).withdraw(DEPOSIT))
-        .to.be.revertedWithCustomError(vault, "InsufficientBalance")
-        .withArgs(DEPOSIT - STAKE, DEPOSIT);
+      await factory.deploy(token, admin.address, referee.address, 1500, 1n, day);
+      await factory.deploy(token, admin.address, referee.address, 100, MAX_STAKE, 30n * day);
     });
   });
 
   describe("opening a game", () => {
-    it("locks every stake, uses every signature and records who plays", async () => {
+    it("takes every stake from its player's own wallet, uses every signature and records who plays", async () => {
       const ctx = await loadFixture(deployFunded);
-      const { vault, referee, players } = ctx;
+      const { diamonds, vault, referee, players } = ctx;
       const seats = [];
       for (let i = 0; i < 3; i++) {
-        seats.push(await seatOf(vault, players[i], `open:${i}`));
+        seats.push(await seatOf(ctx, players[i], `open:${i}`));
       }
       const id = idOf("open");
 
+      const nura = await Promise.all(players.map((player) => ethers.provider.getBalance(player.address)));
       const tx = await vault.connect(referee).open(id, "ludo", STAKE, FEE, seats);
 
+      await expect(tx).to.changeTokenBalances(
+        ethers,
+        diamonds,
+        [players[0], players[1], players[2], players[3], referee, vault],
+        [-STAKE, -STAKE, -STAKE, 0n, 0n, STAKE * 3n],
+      );
+      expect(await Promise.all(players.map((player) => ethers.provider.getBalance(player.address))), "a player pays no NURA").to.deep.equal(nura);
       await expect(tx)
         .to.emit(vault, "Opened")
         .withArgs(id, "ludo", STAKE, FEE, seats.map((seat) => seat.player), seats.map((seat) => seat.commit));
       await expect(tx).to.emit(vault, "Staked").withArgs(id, players[1].address, STAKE);
 
       for (let i = 0; i < 3; i++) {
-        expect(await vault.balanceOf(players[i].address)).to.equal(DEPOSIT - STAKE);
+        expect(await diamonds.balanceOf(players[i].address)).to.equal(PURSE - STAKE);
         expect(await vault.lockedOf(players[i].address)).to.equal(STAKE);
-        expect(await vault.nonceUsed(players[i].address, seats[i].nonce)).to.equal(true);
+        const digest = await vault.stakeDigest(seats[i].player, "ludo", STAKE, FEE, seats[i].commit, seats[i].nonce, seats[i].deadline);
+        expect(await diamonds.authorizationState(players[i].address, digest)).to.equal(true);
       }
-      expect(await vault.balanceOf(players[3].address)).to.equal(DEPOSIT);
+      expect(await diamonds.balanceOf(players[3].address)).to.equal(PURSE);
       expect(await vault.totalLocked()).to.equal(STAKE * 3n);
-      expect(await vault.totalBalances()).to.equal(DEPOSIT * 9n - STAKE * 3n);
 
       const game = await vault.gameOf(id);
       expect(game.status).to.equal(1n);
       expect(game.feeBps).to.equal(BigInt(FEE));
+      expect(game.openedAt).to.equal((await soon()) - 1800n);
       expect(game.amount).to.equal(STAKE);
       expect(game.players).to.deep.equal(seats.map((seat) => seat.player));
       expect(await vault.solvent()).to.equal(true);
@@ -284,7 +253,7 @@ describe("ArcadeVault", () => {
       await openGame(ctx, "nine", 9);
       expect(await vault.totalLocked()).to.equal(STAKE * 9n);
 
-      const one = [await seatOf(vault, players[0], "one:0")];
+      const one = [await seatOf(ctx, players[0], "one:0")];
       await expect(vault.connect(referee).open(idOf("one"), "ludo", STAKE, FEE, one))
         .to.be.revertedWithCustomError(vault, "BadSeatCount")
         .withArgs(1n);
@@ -292,7 +261,7 @@ describe("ArcadeVault", () => {
       const [, , outsider, ...rest] = await ethers.getSigners();
       const ten = [];
       for (let i = 0; i < 10; i++) {
-        ten.push(await seatOf(vault, [outsider, ...rest][i], `ten:${i}`));
+        ten.push(await seatOf(ctx, [outsider, ...rest][i], `ten:${i}`));
       }
       await expect(vault.connect(referee).open(idOf("ten"), "ludo", STAKE, FEE, ten))
         .to.be.revertedWithCustomError(vault, "BadSeatCount")
@@ -302,7 +271,7 @@ describe("ArcadeVault", () => {
     it("refuses anybody but the referee, and refuses while paused", async () => {
       const ctx = await loadFixture(deployFunded);
       const { vault, admin, referee, players } = ctx;
-      const seats = [await seatOf(vault, players[0], "who:0"), await seatOf(vault, players[1], "who:1")];
+      const seats = [await seatOf(ctx, players[0], "who:0"), await seatOf(ctx, players[1], "who:1")];
 
       await expect(vault.connect(admin).open(idOf("who"), "ludo", STAKE, FEE, seats))
         .to.be.revertedWithCustomError(vault, "AccessControlUnauthorizedAccount");
@@ -322,7 +291,7 @@ describe("ArcadeVault", () => {
       const { vault, referee, players } = ctx;
       const { id, secrets } = await openGame(ctx, "twice", 2);
 
-      const again = [await seatOf(vault, players[2], "again:0"), await seatOf(vault, players[3], "again:1")];
+      const again = [await seatOf(ctx, players[2], "again:0"), await seatOf(ctx, players[3], "again:1")];
       await expect(vault.connect(referee).open(id, "ludo", STAKE, FEE, again))
         .to.be.revertedWithCustomError(vault, "GameExists")
         .withArgs(id);
@@ -337,10 +306,10 @@ describe("ArcadeVault", () => {
       it("refuses an empty stake, one over the ceiling, and a fee that is not the vault's", async () => {
         const ctx = await loadFixture(deployFunded);
         const { vault, referee, players } = ctx;
-        const zero = [await seatOf(vault, players[0], "z:0", { amount: 0n }), await seatOf(vault, players[1], "z:1", { amount: 0n })];
+        const zero = [await seatOf(ctx, players[0], "z:0", { amount: 0n }), await seatOf(ctx, players[1], "z:1", { amount: 0n })];
         const big = MAX_STAKE + 1n;
-        const over = [await seatOf(vault, players[0], "o:0", { amount: big }), await seatOf(vault, players[1], "o:1", { amount: big })];
-        const cheap = [await seatOf(vault, players[0], "c:0", { feeBps: 100 }), await seatOf(vault, players[1], "c:1", { feeBps: 100 })];
+        const over = [await seatOf(ctx, players[0], "o:0", { amount: big }), await seatOf(ctx, players[1], "o:1", { amount: big })];
+        const cheap = [await seatOf(ctx, players[0], "c:0", { feeBps: 100 }), await seatOf(ctx, players[1], "c:1", { feeBps: 100 })];
 
         await expect(vault.connect(referee).open(idOf("z"), "ludo", 0n, FEE, zero))
           .to.be.revertedWithCustomError(vault, "ZeroAmount");
@@ -355,57 +324,67 @@ describe("ArcadeVault", () => {
       it("refuses the same player twice, and a seat with no player", async () => {
         const ctx = await loadFixture(deployFunded);
         const { vault, referee, players } = ctx;
-        const twice = [await seatOf(vault, players[0], "d:0"), await seatOf(vault, players[0], "d:1")];
+        const twice = [await seatOf(ctx, players[0], "d:0"), await seatOf(ctx, players[0], "d:1")];
 
         await expect(vault.connect(referee).open(idOf("d"), "ludo", STAKE, FEE, twice))
           .to.be.revertedWithCustomError(vault, "DuplicatePlayer")
           .withArgs(players[0].address);
 
-        const nobody = [{ ...(await seatOf(vault, players[0], "n:0")), player: ethers.ZeroAddress }, await seatOf(vault, players[1], "n:1")];
+        const nobody = [{ ...(await seatOf(ctx, players[0], "n:0")), player: ethers.ZeroAddress }, await seatOf(ctx, players[1], "n:1")];
         await expect(vault.connect(referee).open(idOf("n"), "ludo", STAKE, FEE, nobody))
           .to.be.revertedWithCustomError(vault, "ZeroAddress");
       });
 
       it("names the player whose stake stops the game", async () => {
         const ctx = await loadFixture(deployFunded);
-        const { vault, referee, players } = ctx;
+        const { diamonds, vault, referee, outsider, players } = ctx;
         const [alice, bob] = players;
 
-        const block = await ethers.provider.getBlock("latest");
-        const past = BigInt(block!.timestamp) - 1n;
-        const expired = [await seatOf(vault, alice, "e:0"), await seatOf(vault, bob, "e:1", { deadline: past })];
+        const past = (await soon()) - 1801n;
+        const expired = [await seatOf(ctx, alice, "e:0"), await seatOf(ctx, bob, "e:1", { deadline: past })];
         await expect(vault.connect(referee).open(idOf("e"), "ludo", STAKE, FEE, expired))
           .to.be.revertedWithCustomError(vault, "StakeExpired")
           .withArgs(bob.address, past);
 
-        const forged = [await seatOf(vault, alice, "f:0"), { ...(await seatOf(vault, alice, "f:1")), player: bob.address }];
+        const forged = [await seatOf(ctx, alice, "f:0"), { ...(await seatOf(ctx, alice, "f:1")), player: bob.address }];
         await expect(vault.connect(referee).open(idOf("f"), "ludo", STAKE, FEE, forged))
           .to.be.revertedWithCustomError(vault, "InvalidSignature")
           .withArgs(bob.address);
 
-        await vault.connect(bob).withdraw(DEPOSIT - STAKE + 1n);
-        const short = [await seatOf(vault, alice, "s:0"), await seatOf(vault, bob, "s:1")];
+        await diamonds.connect(bob).transfer(outsider.address, PURSE - STAKE + 1n);
+        const short = [await seatOf(ctx, alice, "s:0"), await seatOf(ctx, bob, "s:1")];
         await expect(vault.connect(referee).open(idOf("s"), "ludo", STAKE, FEE, short))
           .to.be.revertedWithCustomError(vault, "StakeUnfunded")
           .withArgs(bob.address, STAKE - 1n, STAKE);
+
+        // One player's fault moves nobody's Diamonds: a game takes every stake or none.
+        expect(await diamonds.balanceOf(alice.address)).to.equal(PURSE);
+        expect(await vault.lockedOf(alice.address)).to.equal(0n);
+        expect(await vault.totalLocked()).to.equal(0n);
+        expect((await vault.gameOf(idOf("s"))).status).to.equal(0n);
+
+        await diamonds.connect(outsider).transfer(bob.address, 1n);
+        await vault.connect(referee).open(idOf("s"), "ludo", STAKE, FEE, short);
+        expect(await diamonds.balanceOf(bob.address), "a stake may be all a player holds").to.equal(0n);
       });
 
-      it("accepts a stake in the same second it expires, and not one second after", async () => {
+      it("accepts a stake in the last second before its deadline, and refuses it at the deadline and after", async () => {
         const ctx = await loadFixture(deployFunded);
         const { vault, referee, players } = ctx;
-        const block = await ethers.provider.getBlock("latest");
-        const deadline = BigInt(block!.timestamp) + 60n;
+        const deadline = (await soon()) - 1740n;
 
-        const edge = [await seatOf(vault, players[0], "edge:0", { deadline }), await seatOf(vault, players[1], "edge:1", { deadline })];
-        const late = [await seatOf(vault, players[2], "late:0", { deadline }), await seatOf(vault, players[3], "late:1", { deadline })];
+        const edge = [await seatOf(ctx, players[0], "edge:0", { deadline }), await seatOf(ctx, players[1], "edge:1", { deadline })];
+        const late = [await seatOf(ctx, players[2], "late:0", { deadline }), await seatOf(ctx, players[3], "late:1", { deadline })];
 
-        await networkHelpers.time.setNextBlockTimestamp(deadline);
+        await networkHelpers.time.setNextBlockTimestamp(deadline - 1n);
         await vault.connect(referee).open(idOf("edge"), "ludo", STAKE, FEE, edge);
 
-        await networkHelpers.time.setNextBlockTimestamp(deadline + 1n);
-        await expect(vault.connect(referee).open(idOf("late"), "ludo", STAKE, FEE, late))
-          .to.be.revertedWithCustomError(vault, "StakeExpired")
-          .withArgs(players[2].address, deadline);
+        for (const at of [deadline, deadline + 1n]) {
+          await networkHelpers.time.setNextBlockTimestamp(at);
+          await expect(vault.connect(referee).open(idOf("late"), "ludo", STAKE, FEE, late))
+            .to.be.revertedWithCustomError(vault, "StakeExpired")
+            .withArgs(players[2].address, deadline);
+        }
       });
 
       it("refuses a stake that would still be good for more than a day", async () => {
@@ -415,8 +394,8 @@ describe("ArcadeVault", () => {
         const at = BigInt(block!.timestamp) + 10n;
         const day = 24n * 3600n;
 
-        const longest = [await seatOf(vault, players[0], "day:0", { deadline: at + day }), await seatOf(vault, players[1], "day:1", { deadline: at + day })];
-        const tooLong = [await seatOf(vault, players[2], "year:0", { deadline: at + day }), await seatOf(vault, players[3], "year:1", { deadline: at + day + 1n })];
+        const longest = [await seatOf(ctx, players[0], "day:0", { deadline: at + day }), await seatOf(ctx, players[1], "day:1", { deadline: at + day })];
+        const tooLong = [await seatOf(ctx, players[2], "year:0", { deadline: at + day }), await seatOf(ctx, players[3], "year:1", { deadline: at + day + 1n })];
 
         await networkHelpers.time.setNextBlockTimestamp(at);
         await expect(vault.connect(referee).open(idOf("year"), "ludo", STAKE, FEE, tooLong))
@@ -433,7 +412,7 @@ describe("ArcadeVault", () => {
       it("refuses a signature used once already", async () => {
         const ctx = await loadFixture(deployFunded);
         const { vault, referee, players } = ctx;
-        const seats = [await seatOf(vault, players[0], "r:0"), await seatOf(vault, players[1], "r:1")];
+        const seats = [await seatOf(ctx, players[0], "r:0"), await seatOf(ctx, players[1], "r:1")];
 
         await vault.connect(referee).open(idOf("r1"), "ludo", STAKE, FEE, seats);
         await expect(vault.connect(referee).open(idOf("r2"), "ludo", STAKE, FEE, seats))
@@ -441,12 +420,25 @@ describe("ArcadeVault", () => {
           .withArgs(players[0].address, seats[0].nonce);
       });
 
-      it("refuses a signature over any other game, stake, fee, commit, nonce or deadline", async () => {
+      it("refuses a signature used for a game given back, and takes a new one for the same terms", async () => {
         const ctx = await loadFixture(deployFunded);
         const { vault, referee, players } = ctx;
+        const { id, seats } = await openGame(ctx, "given back", 2);
+        await vault.connect(referee).refund(id);
+
+        await expect(vault.connect(referee).open(idOf("again"), "ludo", STAKE, FEE, seats))
+          .to.be.revertedWithCustomError(vault, "NonceUsed")
+          .withArgs(players[0].address, seats[0].nonce);
+        await openGame(ctx, "asked anew", 2);
+        expect(await vault.totalLocked()).to.equal(STAKE * 2n);
+      });
+
+      it("refuses a signature over any other game, stake, fee, commit, nonce or deadline", async () => {
+        const ctx = await loadFixture(deployFunded);
+        const { diamonds, vault, referee, players } = ctx;
         const [alice, bob] = players;
         const deadline = await soon();
-        const honest = await seatOf(vault, bob, "b:1", { deadline });
+        const honest = await seatOf(ctx, bob, "b:1", { deadline });
         const variants: Array<[string, Terms]> = [
           ["game", { game: "hokm" }],
           ["amount", { amount: STAKE + 1n }],
@@ -457,44 +449,92 @@ describe("ArcadeVault", () => {
         ];
 
         for (const [label, terms] of variants) {
-          const signed = await seatOf(vault, alice, `b:0:${label}`, { deadline, ...terms });
-          const presented = {
-            ...signed,
-            commit: commitOf(secretFor(`b:0:${label}`)),
-            nonce: ethers.id(`nonce:b:0:${label}`),
-            deadline,
-          };
-          await expect(vault.connect(referee).open(idOf(`b:${label}`), "ludo", STAKE, FEE, [presented, honest]))
+          // What the referee presents is a stake of ludo at STAKE and FEE; what alice signed differs in one thing.
+          const presented = await stakeOf(alice.address, `b:0:${label}`, { deadline });
+          const signature = await payFor(ctx, alice, { ...presented, ...terms });
+          await expect(vault.connect(referee).open(idOf(`b:${label}`), "ludo", STAKE, FEE, [seated(presented, signature), honest]), label)
             .to.be.revertedWithCustomError(vault, "InvalidSignature")
             .withArgs(alice.address);
         }
+        expect(await diamonds.balanceOf(alice.address)).to.equal(PURSE);
+      });
+
+      it("refuses a payment of any other amount, to any other payee, of a later start, or that somebody else signed", async () => {
+        const ctx = await loadFixture(deployFunded);
+        const { vault, referee, outsider, players } = ctx;
+        const [alice, bob] = players;
+        const stake = await stakeOf(alice.address, "p:0");
+        const honest = await seatOf(ctx, bob, "p:1");
+
+        // The stake is the honest one in each: only the payment for it is wrong.
+        const wrong: Array<[string, Signer, Paid]> = [
+          ["a unit less", alice, { value: STAKE - 1n }],
+          ["a unit more", alice, { value: STAKE + 1n }],
+          ["another payee", alice, { to: outsider.address }],
+          ["a later start", alice, { validAfter: 1n }],
+          ["the referee's signature", referee, {}],
+          ["the other player's signature", bob, {}],
+        ];
+        for (const [what, by, paid] of wrong) {
+          await expect(vault.connect(referee).open(idOf("p"), "ludo", STAKE, FEE, [seated(stake, await payFor(ctx, by, stake, paid)), honest]), what)
+            .to.be.revertedWithCustomError(vault, "InvalidSignature")
+            .withArgs(alice.address);
+        }
+
+        await vault.connect(referee).open(idOf("p"), "ludo", STAKE, FEE, [seated(stake, await payFor(ctx, alice, stake)), honest]);
+      });
+
+      it("refuses a signature over the stake itself, which pays nothing", async () => {
+        const ctx = await loadFixture(deployFunded);
+        const { vault, referee, players } = ctx;
+        const [alice, bob] = players;
+        const stake = await stakeOf(alice.address, "bare:0");
+        const bare = await alice.signTypedData(await domainOf(vault), STAKE_TYPES, stake);
+
+        await expect(vault.connect(referee).open(idOf("bare"), "ludo", STAKE, FEE, [seated(stake, bare), await seatOf(ctx, bob, "bare:1")]))
+          .to.be.revertedWithCustomError(vault, "InvalidSignature")
+          .withArgs(alice.address);
+      });
+
+      it("lets nobody but the vault use a signed stake, the referee included", async () => {
+        const ctx = await loadFixture(deployFunded);
+        const { diamonds, vault, referee, players } = ctx;
+        const seat = await seatOf(ctx, players[0], "by hand");
+        const digest = await vault.stakeDigest(seat.player, "ludo", STAKE, FEE, seat.commit, seat.nonce, seat.deadline);
+        const to = await vault.getAddress();
+
+        await expect(diamonds.connect(referee).receiveWithAuthorization(seat.player, to, STAKE, 0n, seat.deadline, digest, seat.signature))
+          .to.be.revertedWithCustomError(diamonds, "CallerNotPayee")
+          .withArgs(referee.address, to);
       });
 
       it("refuses a signature made for another vault or another chain", async () => {
         const ctx = await loadFixture(deployFunded);
-        const { vault, admin, referee, players } = ctx;
+        const { diamonds, vault, admin, referee, players } = ctx;
         const [alice, bob] = players;
-        const other = await ethers.deployContract("ArcadeVault", [admin.address, referee.address, FEE, REFERRAL, MAX_STAKE, RECLAIM_AFTER], admin);
-        const value = {
-          player: alice.address,
-          game: "ludo",
-          amount: STAKE,
-          feeBps: FEE,
-          commit: commitOf(secretFor("x:0")),
-          nonce: ethers.id("nonce:x:0"),
-          deadline: await soon(),
-        };
-        const honest = await seatOf(vault, bob, "x:1");
+        const other = await ethers.deployContract(
+          "ArcadeVault",
+          [await diamonds.getAddress(), admin.address, referee.address, FEE, MAX_STAKE, RECLAIM_AFTER],
+          admin,
+        );
+        const there = { ...ctx, vault: other };
+        const stake = await stakeOf(alice.address, "x:0");
+        const honest = await seatOf(ctx, bob, "x:1");
 
-        const forOther = await alice.signTypedData(await domainOf(other as unknown as Vault), STAKE_TYPES, value);
-        await expect(vault.connect(referee).open(idOf("x1"), "ludo", STAKE, FEE, [{ ...value, signature: forOther }, honest]))
+        const forOther = seated(stake, await payFor(there, alice, stake));
+        await expect(vault.connect(referee).open(idOf("x1"), "ludo", STAKE, FEE, [forOther, honest]))
           .to.be.revertedWithCustomError(vault, "InvalidSignature")
           .withArgs(alice.address);
 
-        const forFork = await alice.signTypedData(await domainOf(vault, 1n), STAKE_TYPES, value);
-        await expect(vault.connect(referee).open(idOf("x2"), "ludo", STAKE, FEE, [{ ...value, signature: forFork }, honest]))
-          .to.be.revertedWithCustomError(vault, "InvalidSignature")
-          .withArgs(alice.address);
+        // Paid to this vault, for a stake at the other one, and for one on another chain.
+        for (const domain of [await domainOf(other), await domainOf(vault, 1n)]) {
+          await expect(vault.connect(referee).open(idOf("x2"), "ludo", STAKE, FEE, [seated(stake, await payFor(ctx, alice, stake, { domain })), honest]))
+            .to.be.revertedWithCustomError(vault, "InvalidSignature")
+            .withArgs(alice.address);
+        }
+
+        await other.connect(referee).open(idOf("x1"), "ludo", STAKE, FEE, [forOther, await seatOf(there, bob, "x:1")]);
+        expect(await diamonds.balanceOf(other)).to.equal(STAKE * 2n);
       });
 
       it("computes the digest a wallet signs", async () => {
@@ -515,59 +555,47 @@ describe("ArcadeVault", () => {
         ).to.equal(expected);
       });
 
-      it("takes a stake a contract wallet signs through ERC-1271, and refuses one its owner did not", async () => {
+      it("takes a stake a contract wallet's owner signed (ERC-1271), refuses a stranger's, and pays the wallet", async () => {
         const ctx = await loadFixture(deployFunded);
-        const { vault, admin, referee, players } = ctx;
+        const { diamonds, vault, admin, referee, players } = ctx;
         const [alice, bob, carol] = players;
-        const wallet = await ethers.deployContract("StakeWallet", [await vault.getAddress(), alice.address], admin);
-        const walletAddress = await wallet.getAddress();
-        await wallet.deposit({ value: DEPOSIT });
+        const wallet = await ethers.deployContract("ContractWallet", [alice.address], admin);
+        const address = await wallet.getAddress();
+        await diamonds.mint(address, STAKE);
+        const stake = await stakeOf(address, "w:0");
+        const honest = await seatOf(ctx, bob, "w:1");
 
-        const value = {
-          player: walletAddress,
-          game: "ludo",
-          amount: STAKE,
-          feeBps: FEE,
-          commit: commitOf(secretFor("w:0")),
-          nonce: ethers.id("nonce:w:0"),
-          deadline: await soon(),
-        };
-        const domain = await domainOf(vault);
-        const byOwner = await alice.signTypedData(domain, STAKE_TYPES, value);
-        const byStranger = await carol.signTypedData(domain, STAKE_TYPES, { ...value, nonce: ethers.id("nonce:w:1") });
-
-        await expect(
-          vault.connect(referee).open(idOf("w1"), "ludo", STAKE, FEE, [
-            { ...value, nonce: ethers.id("nonce:w:1"), signature: byStranger },
-            await seatOf(vault, bob, "w1:1"),
-          ]),
-        )
+        await expect(vault.connect(referee).open(idOf("w"), "ludo", STAKE, FEE, [seated(stake, await payFor(ctx, carol, stake)), honest]))
           .to.be.revertedWithCustomError(vault, "InvalidSignature")
-          .withArgs(walletAddress);
+          .withArgs(address);
 
-        await vault.connect(referee).open(idOf("w0"), "ludo", STAKE, FEE, [{ ...value, signature: byOwner }, await seatOf(vault, bob, "w0:1")]);
-        expect(await vault.lockedOf(walletAddress)).to.equal(STAKE);
+        await vault.connect(referee).open(idOf("w"), "ludo", STAKE, FEE, [seated(stake, await payFor(ctx, alice, stake)), honest]);
+        expect(await vault.lockedOf(address)).to.equal(STAKE);
+        expect(await diamonds.balanceOf(address)).to.equal(0n);
+
+        await vault.connect(referee).settle(idOf("w"), 1n, [secretFor("w:0"), secretFor("w:1")]);
+        expect(await diamonds.balanceOf(address)).to.equal(STAKE * 2n - (STAKE * 2n * BigInt(FEE)) / 10_000n);
       });
 
-      it("lets a player cancel a stake they signed", async () => {
+      it("lets a player take back a stake they signed, by cancelling its payment", async () => {
         const ctx = await loadFixture(deployFunded);
-        const { vault, referee, players } = ctx;
-        const seats = [await seatOf(vault, players[0], "k:0"), await seatOf(vault, players[1], "k:1")];
+        const { diamonds, vault, referee, players } = ctx;
+        const seats = [await seatOf(ctx, players[0], "k:0"), await seatOf(ctx, players[1], "k:1")];
+        const { player, commit, nonce, deadline } = seats[1];
 
-        await expect(vault.connect(players[1]).cancel(seats[1].nonce))
-          .to.emit(vault, "Cancelled")
-          .withArgs(players[1].address, seats[1].nonce);
+        await cancelPayment(diamonds, players[1], await vault.stakeDigest(player, "ludo", STAKE, FEE, commit, nonce, deadline));
         await expect(vault.connect(referee).open(idOf("k"), "ludo", STAKE, FEE, seats))
           .to.be.revertedWithCustomError(vault, "NonceUsed")
           .withArgs(players[1].address, seats[1].nonce);
+        expect(await diamonds.balanceOf(players[0].address)).to.equal(PURSE);
       });
     });
   });
 
   describe("settling a game", () => {
-    it("pays the pot less the fee to a single winner and keeps the fee", async () => {
+    it("pays the pot less the fee into a single winner's wallet and keeps the fee", async () => {
       const ctx = await loadFixture(deployFunded);
-      const { vault, referee, players } = ctx;
+      const { diamonds, vault, referee, players } = ctx;
       const { id, secrets } = await openGame(ctx, "single", 4);
       const pot = STAKE * 4n;
       const cut = (pot * BigInt(FEE)) / 10_000n;
@@ -576,9 +604,9 @@ describe("ArcadeVault", () => {
 
       await expect(tx).to.emit(vault, "Settled").withArgs(id, 4n, pot - cut, cut, secrets);
       await expect(tx).to.emit(vault, "Paid").withArgs(id, players[2].address, pot - cut);
-      expect(await vault.balanceOf(players[2].address)).to.equal(DEPOSIT - STAKE + pot - cut);
+      expect(await diamonds.balanceOf(players[2].address)).to.equal(PURSE - STAKE + pot - cut);
       for (const i of [0, 1, 3]) {
-        expect(await vault.balanceOf(players[i].address)).to.equal(DEPOSIT - STAKE);
+        expect(await diamonds.balanceOf(players[i].address)).to.equal(PURSE - STAKE);
       }
       for (let i = 0; i < 4; i++) {
         expect(await vault.lockedOf(players[i].address)).to.equal(0n);
@@ -587,24 +615,22 @@ describe("ArcadeVault", () => {
       expect(await vault.totalLocked()).to.equal(0n);
       expect((await vault.gameOf(id)).status).to.equal(2n);
       expect(await vault.solvent()).to.equal(true);
-      expect(await ethers.provider.getBalance(await vault.getAddress())).to.equal(
-        (await vault.totalBalances()) + (await vault.totalLocked()) + (await vault.fees()),
-      );
+      expect(await diamonds.balanceOf(vault)).to.equal((await vault.totalLocked()) + (await vault.fees()));
     });
 
     it("splits the pot between a team of two", async () => {
       const ctx = await loadFixture(deployFunded);
-      const { vault, referee, players } = ctx;
+      const { diamonds, vault, referee, players } = ctx;
       const { id, secrets } = await openGame(ctx, "team", 4, { game: "hokm" });
       const pot = STAKE * 4n;
       const share = (pot - (pot * BigInt(FEE)) / 10_000n) / 2n;
 
       await vault.connect(referee).settle(id, (1n << 1n) | (1n << 3n), secrets);
 
-      expect(await vault.balanceOf(players[1].address)).to.equal(DEPOSIT - STAKE + share);
-      expect(await vault.balanceOf(players[3].address)).to.equal(DEPOSIT - STAKE + share);
-      expect(await vault.balanceOf(players[0].address)).to.equal(DEPOSIT - STAKE);
-      expect(await vault.balanceOf(players[2].address)).to.equal(DEPOSIT - STAKE);
+      expect(await diamonds.balanceOf(players[1].address)).to.equal(PURSE - STAKE + share);
+      expect(await diamonds.balanceOf(players[3].address)).to.equal(PURSE - STAKE + share);
+      expect(await diamonds.balanceOf(players[0].address)).to.equal(PURSE - STAKE);
+      expect(await diamonds.balanceOf(players[2].address)).to.equal(PURSE - STAKE);
     });
 
     it("gives what a split leaves over to the fee, so the pot is paid to the last wei", async () => {
@@ -624,14 +650,14 @@ describe("ArcadeVault", () => {
 
     it("pays a game at the fee it was opened at, whatever the fee is now", async () => {
       const ctx = await loadFixture(deployFunded);
-      const { vault, admin, referee, players } = ctx;
+      const { diamonds, vault, admin, referee, players } = ctx;
       const { id, secrets } = await openGame(ctx, "kept fee", 2);
 
       await vault.connect(admin).setFee(1000);
       await vault.connect(referee).settle(id, 1n, secrets);
 
       const pot = STAKE * 2n;
-      expect(await vault.balanceOf(players[0].address)).to.equal(DEPOSIT - STAKE + pot - (pot * BigInt(FEE)) / 10_000n);
+      expect(await diamonds.balanceOf(players[0].address)).to.equal(PURSE - STAKE + pot - (pot * BigInt(FEE)) / 10_000n);
     });
 
     it("refuses no winner, a seat that is not there, and anybody but the referee", async () => {
@@ -673,9 +699,9 @@ describe("ArcadeVault", () => {
   });
 
   describe("refunds and reclaims", () => {
-    it("refunds every stake with no fee, for the referee alone", async () => {
+    it("refunds every stake into its player's wallet with no fee, for the referee alone", async () => {
       const ctx = await loadFixture(deployFunded);
-      const { vault, admin, referee, players } = ctx;
+      const { diamonds, vault, admin, referee, players } = ctx;
       const { id } = await openGame(ctx, "refund", 3);
 
       await expect(vault.connect(admin).refund(id)).to.be.revertedWithCustomError(vault, "AccessControlUnauthorizedAccount");
@@ -685,19 +711,19 @@ describe("ArcadeVault", () => {
       await expect(tx).to.emit(vault, "Returned").withArgs(id, players[2].address, STAKE);
 
       for (let i = 0; i < 3; i++) {
-        expect(await vault.balanceOf(players[i].address)).to.equal(DEPOSIT);
+        expect(await diamonds.balanceOf(players[i].address)).to.equal(PURSE);
         expect(await vault.lockedOf(players[i].address)).to.equal(0n);
       }
       expect(await vault.fees()).to.equal(0n);
       expect(await vault.totalLocked()).to.equal(0n);
-      expect(await vault.totalBalances()).to.equal(DEPOSIT * 9n);
+      expect(await diamonds.balanceOf(vault)).to.equal(0n);
       expect((await vault.gameOf(id)).status).to.equal(3n);
       await expect(vault.connect(referee).refund(id)).to.be.revertedWithCustomError(vault, "GameNotOpen").withArgs(id);
     });
 
     it("lets anybody return an unpaid game's stakes once the delay has passed, and not before", async () => {
       const ctx = await loadFixture(deployFunded);
-      const { vault, admin, referee, outsider, players } = ctx;
+      const { diamonds, vault, admin, referee, outsider, players } = ctx;
       const { id, secrets } = await openGame(ctx, "reclaim", 2);
       const openedAt = (await vault.gameOf(id)).openedAt;
       const due = openedAt + RECLAIM_AFTER;
@@ -709,10 +735,10 @@ describe("ArcadeVault", () => {
       await networkHelpers.time.setNextBlockTimestamp(due);
       await expect(vault.connect(outsider).reclaim(id)).to.emit(vault, "Reclaimed").withArgs(id, outsider.address);
 
-      expect(await vault.balanceOf(players[0].address)).to.equal(DEPOSIT);
-      expect(await vault.balanceOf(players[1].address)).to.equal(DEPOSIT);
+      expect(await diamonds.balanceOf(players[0].address)).to.equal(PURSE);
+      expect(await diamonds.balanceOf(players[1].address)).to.equal(PURSE);
       expect(await vault.totalLocked()).to.equal(0n);
-      expect(await vault.totalBalances()).to.equal(DEPOSIT * 9n);
+      expect(await diamonds.balanceOf(vault)).to.equal(0n);
       expect((await vault.gameOf(id)).status).to.equal(4n);
       await expect(vault.connect(referee).settle(id, 1n, secrets)).to.be.revertedWithCustomError(vault, "GameNotOpen").withArgs(id);
       await expect(vault.connect(outsider).reclaim(id)).to.be.revertedWithCustomError(vault, "GameNotOpen").withArgs(id);
@@ -810,7 +836,7 @@ describe("ArcadeVault", () => {
       const { vault, admin, referee, players } = ctx;
       await vault.connect(admin).setGameFee("hokm", 1500);
 
-      const seats = [await seatOf(vault, players[0], "hokm:0", { game: "hokm" }), await seatOf(vault, players[1], "hokm:1", { game: "hokm" })];
+      const seats = [await seatOf(ctx, players[0], "hokm:0", { game: "hokm" }), await seatOf(ctx, players[1], "hokm:1", { game: "hokm" })];
       await expect(vault.connect(referee).open(idOf("hokm"), "hokm", STAKE, FEE, seats))
         .to.be.revertedWithCustomError(vault, "FeeMismatch")
         .withArgs(FEE, 1500);
@@ -825,7 +851,7 @@ describe("ArcadeVault", () => {
 
     it("lets the admin move the referee role in one call, and nobody else", async () => {
       const ctx = await loadFixture(deployFunded);
-      const { vault, admin, referee, outsider, players } = ctx;
+      const { diamonds, vault, admin, referee, outsider, players } = ctx;
       const role = await vault.REFEREE_ROLE();
       const { id, secrets } = await openGame(ctx, "handover", 2);
 
@@ -841,16 +867,15 @@ describe("ArcadeVault", () => {
 
       await expect(vault.connect(referee).settle(id, 1n, secrets)).to.be.revertedWithCustomError(vault, "AccessControlUnauthorizedAccount");
       await vault.connect(outsider).settle(id, 1n, secrets);
-      expect(await vault.balanceOf(players[0].address)).to.be.greaterThan(DEPOSIT);
+      expect(await diamonds.balanceOf(players[0].address)).to.be.greaterThan(PURSE);
     });
 
     it("pays the fees taken to the admin's choice, and no more than were taken", async () => {
       const ctx = await loadFixture(deployFunded);
-      const { vault, admin, referee, outsider, players } = ctx;
+      const { diamonds, vault, admin, referee, outsider, players } = ctx;
       const { id, secrets } = await openGame(ctx, "fees", 2);
       await vault.connect(referee).settle(id, 1n, secrets);
       const fees = await vault.fees();
-      const before = await ethers.provider.getBalance(outsider.address);
 
       await expect(vault.connect(admin).withdrawFees(outsider.address, fees + 1n))
         .to.be.revertedWithCustomError(vault, "InsufficientFees")
@@ -863,22 +888,26 @@ describe("ArcadeVault", () => {
       await expect(vault.connect(admin).withdrawFees(outsider.address, fees))
         .to.emit(vault, "FeesWithdrawn")
         .withArgs(outsider.address, fees);
-      expect(await ethers.provider.getBalance(outsider.address)).to.equal(before + fees);
+      expect(await diamonds.balanceOf(outsider.address)).to.equal(fees);
       expect(await vault.fees()).to.equal(0n);
       expect(await vault.solvent()).to.equal(true);
     });
 
-    it("stops new deposits and games while paused, and never a withdrawal", async () => {
-      const { vault, admin, players } = await loadFixture(deployFunded);
+    it("takes no NURA at all, and counts Diamonds sent by a plain transfer as nobody's", async () => {
+      const ctx = await loadFixture(deployFunded);
+      const { diamonds, vault, admin, players } = ctx;
 
-      await vault.connect(admin).pause();
-      await expect(vault.connect(players[0])["deposit()"]({ value: STAKE })).to.be.revertedWithCustomError(vault, "EnforcedPause");
-      await expect(players[0].sendTransaction({ to: await vault.getAddress(), value: STAKE }))
-        .to.be.revertedWithCustomError(vault, "EnforcedPause");
-      await vault.connect(players[0]).withdraw(DEPOSIT);
+      await expect(players[0].sendTransaction({ to: await vault.getAddress(), value: STAKE })).to.be.revert(ethers);
+      expect(await ethers.provider.getBalance(await vault.getAddress())).to.equal(0n);
 
-      await vault.connect(admin).unpause();
-      await vault.connect(players[0])["deposit()"]({ value: STAKE });
+      await diamonds.connect(players[0]).transfer(vault, STAKE);
+      expect(await vault.lockedOf(players[0].address)).to.equal(0n);
+      expect(await vault.totalLocked()).to.equal(0n);
+      expect(await vault.fees()).to.equal(0n);
+      expect(await vault.solvent()).to.equal(true);
+      await expect(vault.connect(admin).withdrawFees(admin.address, 1n))
+        .to.be.revertedWithCustomError(vault, "InsufficientFees")
+        .withArgs(0n, 1n);
     });
 
     it("stops a referee whose role was revoked, and lets a new one pay the game", async () => {
@@ -895,173 +924,34 @@ describe("ArcadeVault", () => {
     });
   });
 
-  describe("reentrancy", () => {
-    it("pays a withdrawal re-entered from its receiver exactly once", async () => {
-      const { vault, admin } = await loadFixture(deploy);
-      const withdrawer = await ethers.deployContract("ReentrantWithdrawer", [await vault.getAddress()], admin);
-      const address = await withdrawer.getAddress();
-      await withdrawer.deposit({ value: STAKE * 2n });
-
-      await withdrawer.withdraw(STAKE);
-
-      expect(await withdrawer.reenteredCallFailed()).to.equal(true);
-      expect(await withdrawer.receiveCount()).to.equal(1n);
-      expect(await vault.balanceOf(address)).to.equal(STAKE);
-      expect(await ethers.provider.getBalance(address)).to.equal(STAKE);
-      expect(await vault.solvent()).to.equal(true);
-    });
-
-    it("keeps the balance when the receiver refuses the payment", async () => {
-      const { vault, admin } = await loadFixture(deploy);
-      const receiver = await ethers.deployContract("RejectingReceiver", [await vault.getAddress()], admin);
-      await receiver.deposit({ value: STAKE });
-
-      await expect(receiver.withdraw(STAKE)).to.be.revertedWith("no thanks");
-      expect(await vault.balanceOf(await receiver.getAddress())).to.equal(STAKE);
-    });
-
-    it("keeps the fees when their receiver refuses them", async () => {
+  describe("accounting", () => {
+    it("stays solvent to the wei across games in play, splits, odd stakes, refunds and the largest fee", async () => {
       const ctx = await loadFixture(deployFunded);
-      const { vault, admin, referee } = ctx;
-      const receiver = await ethers.deployContract("RejectingReceiver", [await vault.getAddress()], admin);
-      const { id, secrets } = await openGame(ctx, "refused fees", 2);
-      await vault.connect(referee).settle(id, 1n, secrets);
-      const fees = await vault.fees();
-
-      await expect(vault.connect(admin).withdrawFees(await receiver.getAddress(), fees)).to.be.revertedWith("no thanks");
-      expect(await vault.fees()).to.equal(fees);
-    });
-  });
-
-  describe("referrals", () => {
-    it("lets a player name their referrer once, with their own deposit, and never themselves", async () => {
-      const { vault, admin, outsider, players } = await loadFixture(deploy);
-      const [alice, bob, carol] = players;
-
-      await expect(vault.connect(alice)["deposit(address)"](alice.address, { value: STAKE })).to.not.emit(vault, "ReferrerSet");
-      await expect(vault.connect(alice)["deposit(address)"](ethers.ZeroAddress, { value: STAKE })).to.not.emit(vault, "ReferrerSet");
-      await vault.connect(alice)["deposit()"]({ value: STAKE });
-      expect(await vault.referrerOf(alice.address)).to.equal(ethers.ZeroAddress);
-
-      await expect(vault.connect(alice)["deposit(address)"](outsider.address, { value: STAKE }))
-        .to.emit(vault, "ReferrerSet")
-        .withArgs(alice.address, outsider.address);
-      await expect(vault.connect(alice)["deposit(address)"](bob.address, { value: STAKE })).to.not.emit(vault, "ReferrerSet");
-      await expect(vault.connect(bob)["deposit(address)"](alice.address, { value: STAKE }))
-        .to.emit(vault, "ReferrerSet")
-        .withArgs(bob.address, alice.address);
-
-      expect(await vault.referrerOf(alice.address)).to.equal(outsider.address);
-      expect(await vault.referrerOf(bob.address)).to.equal(alice.address);
-      expect(await vault.balanceOf(alice.address)).to.equal(STAKE * 5n);
-
-      // Nothing but a player's own deposit writes referrerOf: the vault has no setter for it.
-      const writers = vault.interface.fragments
-        .filter((f): f is FunctionFragment => f.type === "function")
-        .filter((f) => f.stateMutability !== "view")
-        .map((f) => f.name)
-        .filter((name) => /referr/i.test(name));
-      expect(writers).to.deep.equal(["setReferralShare"]);
-
-      await vault.connect(admin).pause();
-      await expect(vault.connect(carol)["deposit(address)"](outsider.address, { value: STAKE }))
-        .to.be.revertedWithCustomError(vault, "EnforcedPause");
-    });
-
-    it("gives each referred seat its cut of the fee, out of the fee alone, as a free balance", async () => {
-      const ctx = await loadFixture(deployReferred);
-      const { vault, admin, referee, outsider, players } = ctx;
-      const count = 9;
-      const { id, secrets } = await openGame(ctx, "referred", count);
-
-      const pot = STAKE * BigInt(count);
-      const share = pot - (pot * BigInt(FEE)) / 10_000n;
-      const cut = (((STAKE * BigInt(FEE)) / 10_000n) * BigInt(REFERRAL)) / 10_000n;
-      const referred = cut * BigInt(count - 1);
-
-      const tx = await vault.connect(referee).settle(id, 1n, secrets);
-      await expect(tx).to.emit(vault, "ReferralPaid").withArgs(id, players[0].address, outsider.address, cut);
-      await expect(tx).to.emit(vault, "ReferralPaid").withArgs(id, players[7].address, outsider.address, cut);
-      await expect(tx).to.emit(vault, "Settled").withArgs(id, 1n, share, pot - share - referred, secrets);
-      const logs = (await tx.wait())!.logs.filter((l) => vault.interface.parseLog(l)?.name === "ReferralPaid");
-      expect(logs.length).to.equal(count - 1);
-
-      expect(await vault.balanceOf(players[0].address)).to.equal(DEPOSIT - STAKE + share);
-      expect(await vault.balanceOf(outsider.address)).to.equal(referred);
-      expect(await vault.referralEarned(outsider.address)).to.equal(referred);
-      expect(await vault.fees()).to.equal(pot - share - referred);
-      expect(await vault.solvent()).to.equal(true);
-
-      await vault.connect(admin).pause();
-      const before = await ethers.provider.getBalance(outsider.address);
-      const gasCost = await gasCostOf(await vault.connect(outsider).withdraw(referred));
-      expect(await ethers.provider.getBalance(outsider.address)).to.equal(before + referred - gasCost);
-    });
-
-    it("pays a game at the share it was opened at, whatever the share is now", async () => {
-      const ctx = await loadFixture(deployReferred);
-      const { vault, admin, referee, outsider, players } = ctx;
-      const seatFee = (STAKE * BigInt(FEE)) / 10_000n;
-      const { id, secrets } = await openGame(ctx, "pinned share", 2);
-      expect((await vault.gameOf(id)).referralShare_).to.equal(BigInt(REFERRAL));
-
-      await expect(vault.connect(admin).setReferralShare(7_500)).to.emit(vault, "ReferralShareChanged").withArgs(REFERRAL, 7_500);
-      await vault.connect(referee).settle(id, 1n, secrets);
-      const cutAt = (share: bigint) => ((seatFee * share) / 10_000n) * 2n;
-      expect(await vault.referralEarned(outsider.address)).to.equal(cutAt(BigInt(REFERRAL)));
-
-      const next = await openGame(ctx, "new share", 2);
-      expect((await vault.gameOf(next.id)).referralShare_).to.equal(7_500n);
-      await expect(vault.connect(admin).setReferralShare(100)).to.emit(vault, "ReferralShareChanged").withArgs(7_500, 100);
-      await vault.connect(referee).settle(next.id, 2n, next.secrets);
-      expect(await vault.referralEarned(outsider.address)).to.equal(cutAt(BigInt(REFERRAL)) + cutAt(7_500n));
-
-      const least = await openGame(ctx, "least share", 2);
-      await vault.connect(referee).settle(least.id, 1n, least.secrets);
-      expect(await vault.referralEarned(outsider.address)).to.equal(cutAt(BigInt(REFERRAL)) + cutAt(7_500n) + cutAt(100n));
-
-      await expect(vault.connect(admin).setReferralShare(7_501))
-        .to.be.revertedWithCustomError(vault, "ReferralShareOutOfRange")
-        .withArgs(7_501);
-      await expect(vault.connect(admin).setReferralShare(99))
-        .to.be.revertedWithCustomError(vault, "ReferralShareOutOfRange")
-        .withArgs(99);
-      await expect(vault.connect(admin).setReferralShare(0))
-        .to.be.revertedWithCustomError(vault, "ReferralShareOutOfRange")
-        .withArgs(0);
-      await expect(vault.connect(players[0]).setReferralShare(1)).to.be.revertedWithCustomError(vault, "AccessControlUnauthorizedAccount");
-      await expect(vault.connect(referee).setReferralShare(1)).to.be.revertedWithCustomError(vault, "AccessControlUnauthorizedAccount");
-    });
-
-    it("pays no referrer on a refund or a reclaim, which take no fee", async () => {
-      const ctx = await loadFixture(deployReferred);
-      const { vault, referee, outsider } = ctx;
-      const refunded = await openGame(ctx, "refunded", 3);
-      const reclaimed = await openGame(ctx, "reclaimed", 3);
-
-      await expect(vault.connect(referee).refund(refunded.id)).to.not.emit(vault, "ReferralPaid");
-      await networkHelpers.time.increase(RECLAIM_AFTER);
-      await expect(vault.connect(outsider).reclaim(reclaimed.id)).to.not.emit(vault, "ReferralPaid");
-
-      expect(await vault.balanceOf(outsider.address)).to.equal(0n);
-      expect(await vault.referralEarned(outsider.address)).to.equal(0n);
-      expect(await vault.fees()).to.equal(0n);
-    });
-
-    it("stays solvent to the wei with referrers across splits, odd stakes and the largest share", async () => {
-      const ctx = await loadFixture(deployReferred);
-      const { vault, admin, referee } = ctx;
-      await vault.connect(admin).setReferralShare(7_500);
+      const { diamonds, vault, admin, referee } = ctx;
       await vault.connect(admin).setFee(1_500);
+      await openGame(ctx, "in play throughout", 2, { feeBps: 1_500 });
 
       const amounts = [1n, 7n, 9_999n, STAKE + 3n];
       for (const [k, amount] of amounts.entries()) {
         const count = 3 + k * 2;
-        const { id, secrets } = await openGame(ctx, `solvent${k}`, count, { amount, feeBps: 1_500 });
-        await vault.connect(referee).settle(id, (1n << BigInt(count)) - 2n, secrets);
-        const held = await ethers.provider.getBalance(await vault.getAddress());
-        expect(held).to.equal((await vault.totalBalances()) + (await vault.totalLocked()) + (await vault.fees()));
+        const paid = await openGame(ctx, `paid ${k}`, count, { amount, feeBps: 1_500 });
+        const back = await openGame(ctx, `given back ${k}`, count, { amount, feeBps: 1_500 });
+        await vault.connect(referee).settle(paid.id, (1n << BigInt(count)) - 2n, paid.secrets);
+        await vault.connect(referee).refund(back.id);
+        expect(await diamonds.balanceOf(vault)).to.equal((await vault.totalLocked()) + (await vault.fees()));
       }
+      expect(await vault.totalLocked()).to.equal(STAKE * 2n);
+      expect(await vault.solvent()).to.equal(true);
+    });
+
+    it("says it is not solvent when the token's owner burns what it holds, and is again once it is minted back", async () => {
+      const ctx = await loadFixture(deployFunded);
+      const { diamonds, vault, admin } = ctx;
+      await openGame(ctx, "burnt", 2);
+
+      await diamonds.connect(admin).adminBurn(vault, 1n);
+      expect(await vault.solvent()).to.equal(false);
+      await diamonds.connect(admin).mint(vault, 1n);
       expect(await vault.solvent()).to.equal(true);
     });
   });
@@ -1075,7 +965,7 @@ describe("ArcadeVault", () => {
       for (const count of [2, 4, 9]) {
         const seats = [];
         for (let i = 0; i < count; i++) {
-          seats.push(await seatOf(vault, ctx.players[i], `gas${count}:${i}`, { game: "poker" }));
+          seats.push(await seatOf(ctx, ctx.players[i], `gas${count}:${i}`, { game: "poker" }));
         }
         const id = idOf(`gas${count}`);
         const opened = await (await vault.connect(referee).open(id, "poker", STAKE, FEE, seats)).wait();
@@ -1083,21 +973,11 @@ describe("ArcadeVault", () => {
         const settled = await (await vault.connect(referee).settle(id, 1n, secrets)).wait();
 
         used.push(`${count} seats: open ${opened!.gasUsed}, settle ${settled!.gasUsed}`);
-        expect(opened!.gasUsed).to.be.lessThan(BigInt(150_000 + count * 100_000));
+        expect(opened!.gasUsed).to.be.lessThan(BigInt(200_000 + count * 100_000));
         expect(settled!.gasUsed).to.be.lessThan(BigInt(60_000 + count * 20_000));
       }
 
       console.log(`      ${used.join("; ")}`);
-    });
-
-    it("settles nine referred players within bounds", async () => {
-      const ctx = await loadFixture(deployReferred);
-      const { vault, referee } = ctx;
-      const { id, secrets } = await openGame(ctx, "gas referred", 9);
-      const settled = await (await vault.connect(referee).settle(id, 1n, secrets)).wait();
-
-      console.log(`      9 seats, 8 referred: settle ${settled!.gasUsed}`);
-      expect(settled!.gasUsed).to.be.lessThan(BigInt(60_000 + 9 * 20_000 + 8 * 35_000));
     });
   });
 });
